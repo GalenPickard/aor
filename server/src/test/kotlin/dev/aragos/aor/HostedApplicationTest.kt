@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import com.google.common.truth.Truth.assertThat
 import dev.aragos.aor.ai.BOT_POLICY_VERSION
 import dev.aragos.aor.ai.STRATEGY_VERSION
+import dev.aragos.aor.ai.TACTICS_VERSION
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
@@ -276,14 +277,14 @@ class HostedApplicationTest(private val postgres: Boolean) {
         val retried = post("/api/games/$gameId/bots/commands", "alice", submission)
         val stored = store.read(gameId)
 
-        assertThat(job["policyVersion"].asText()).isEqualTo(STRATEGY_VERSION)
+        assertThat(job["policyVersion"].asText()).isEqualTo(TACTICS_VERSION)
         assertThat(job["observation"]["playerId"].asText()).isEqualTo("p3")
         assertThat(job["seed"].isInt).isTrue()
         assertThat(rejected.status).isEqualTo(HttpStatusCode.BadRequest)
         assertThat(accepted.status).isEqualTo(HttpStatusCode.OK)
         assertThat(retried.status).isEqualTo(HttpStatusCode.OK)
         assertThat(stored.memberships.keys).containsExactly(PlayerId("p1"), PlayerId("p2"))
-        assertThat(stored.bots.values.single().policyVersion).isEqualTo(STRATEGY_VERSION)
+        assertThat(stored.bots.values.single().policyVersion).isEqualTo(TACTICS_VERSION)
         assertThat(stored.pendingBids.keys).containsExactly(PlayerId("p3"))
         assertThat(stored.revision).isEqualTo(work["revision"].asInt())
         assertThat(json.readTree(accepted.bodyAsText())["operationReceipts"].single().asText())

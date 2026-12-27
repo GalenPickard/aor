@@ -76,6 +76,14 @@ const expansion = 'aor-hard-2026-11-22-1';
 const transfer = 'aor-hard-2026-11-22-2';
 const purchase = 'aor-hard-2026-12-19-1';
 const strategy = 'aor-hard-2026-12-23-1';
+const tactics = 'aor-hard-2026-12-26-1';
+
+test('tactics seats use the same strategy checkpoint only at three and six players', () => {
+    for (const count of [3, 6]) {
+        assert.deepEqual(hardCheckpoint(tactics, count), hardCheckpoint(strategy, count));
+    }
+    for (const count of [2, 4, 5, 7]) assert.throws(() => hardCheckpoint(tactics, count));
+});
 
 test('strategy seats load the exact count-specific predecessor checkpoint', () => {
     for (const [count, version] of [

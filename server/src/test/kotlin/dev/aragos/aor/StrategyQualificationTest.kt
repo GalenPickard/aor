@@ -4,20 +4,34 @@ import com.google.common.truth.Truth.assertThat
 import dev.aragos.aor.ai.MARKET_BID_VERSION
 import dev.aragos.aor.ai.PURCHASE_VERSION
 import dev.aragos.aor.ai.STRATEGY_VERSION
+import dev.aragos.aor.ai.TACTICS_VERSION
 import kotlin.test.Test
 
 class StrategyQualificationTest {
     @Test
     fun ordinaryGamesUseExactlyTheFrozenSelection() {
-        // The independent setup screen selected every zero-based ID from 0 through 227.
-        val assigned =
-            studyInventory().mapIndexedNotNull { index, (count, rules) ->
-                index.takeIf {
-                    StrategyQualification.controllerVersion(count, rules) == STRATEGY_VERSION
-                }
+        val versions =
+            studyInventory().map { (count, rules) ->
+                StrategyQualification.controllerVersion(count, rules)
             }
 
-        assertThat(assigned).containsExactlyElementsIn(0 until 228)
+        val expected =
+            List(64) { TACTICS_VERSION } +
+                List(116) { STRATEGY_VERSION } +
+                List(48) { TACTICS_VERSION }
+        assertThat(versions).containsExactlyElementsIn(expected).inOrder()
+    }
+
+    @Test
+    fun threePlayerPurchaseStudyKeepsItsAssignedPolicy() {
+        val version =
+            StrategyQualification.controllerVersion(
+                3,
+                RuleOptions(),
+                PlaytestVersion.IMPROVED,
+            )
+
+        assertThat(version).isEqualTo(PURCHASE_VERSION)
     }
 
     @Test

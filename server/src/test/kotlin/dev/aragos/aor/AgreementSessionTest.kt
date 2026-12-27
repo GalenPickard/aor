@@ -2,7 +2,7 @@ package dev.aragos.aor
 
 import com.google.common.truth.Truth.assertThat
 import dev.aragos.aor.ai.BotObservations
-import dev.aragos.aor.ai.STRATEGY_VERSION
+import dev.aragos.aor.ai.TACTICS_VERSION
 import java.util.UUID
 import kotlin.test.Test
 
@@ -40,12 +40,13 @@ class AgreementSessionTest {
         val session = AgreementSession(observer)
         session.prepare(game, step = 12)
         val promised = session.promisedPlay(first)
-        val policy = ProjectedBotPolicy(STRATEGY_VERSION, game)
+        val policy = ProjectedBotPolicy(TACTICS_VERSION, game)
         val observation = BotObservations.from(game, first)
         val view = game.viewForDecision(first)
-        val ordinary = policy.responses(observation, view, agreementSeat = null)
+        val ordinary =
+            policy.responses(observation, view, agreementSeat = null, seed = 1, initiative = null)
 
-        val responses = policy.responses(observation, view, signed)
+        val responses = policy.responses(observation, view, signed, seed = 1, initiative = null)
 
         assertThat(promised).isEqualTo("play first-stone commodity stone")
         assertThat(ordinary).isNotEmpty()
