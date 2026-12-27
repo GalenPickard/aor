@@ -11,6 +11,7 @@ import dev.aragos.aor.ai.QUALIFIED_OPENING_AND_PATRONAGE_VERSION
 import dev.aragos.aor.ai.QualifiedPurchasePolicy
 import dev.aragos.aor.ai.STRATEGY_VERSION
 import dev.aragos.aor.ai.StrategyPolicy
+import dev.aragos.aor.ai.TACTICS_VERSION
 import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.Callable
@@ -93,6 +94,38 @@ class BotAutomationTest(private val postgres: Boolean) {
         resumeStoredCheckpoint(STRATEGY_VERSION)
 
     @Test
+    fun storedTacticsSeatCanResumeAndSubmitItsSealedBid() = resumeStoredCheckpoint(TACTICS_VERSION)
+
+    @Test
+    fun sixPlayerTacticsReplaceOnlyCompletedNegativeAllIns() =
+        AutomationFixture(postgres, bots = 5, version = null).use { fixture ->
+            fixture.prepareTokenPurchase()
+            val job = fixture.claim().observations.single()
+            val state = fixture.service.store.read(fixture.game.gameId).state()
+            val view = state.viewForDecision(job.seat)
+            val prior =
+                ProjectedBotPolicy(STRATEGY_VERSION, state)
+                    .responses(
+                        job.observation,
+                        view,
+                        null,
+                        job.seed,
+                        job.initiative,
+                    )
+            val allIn = Command.BuyTokens(-job.observation.availableCash).toText()
+
+            val actual = job.commandResponses.orEmpty()
+
+            assertThat(job.policyVersion).isEqualTo(TACTICS_VERSION)
+            for (candidate in job.observation.candidates) {
+                val raw = candidate.command
+                val completed = prior[raw] ?: raw
+                assertThat(actual[raw] ?: raw)
+                    .isEqualTo(if (completed == allIn) "buy-tokens 0" else completed)
+            }
+        }
+
+    @Test
     fun strategyReceivesTheMarketAdjustedBidBeforeChoosingItsReplacement() =
         AutomationFixture(
                 postgres,
@@ -133,7 +166,7 @@ class BotAutomationTest(private val postgres: Boolean) {
                     state.publiclyDiscardedCards,
                 )
 
-            assertThat(job.policyVersion).isEqualTo(STRATEGY_VERSION)
+            assertThat(job.policyVersion).isEqualTo(TACTICS_VERSION)
             assertThat(expected).isNotEmpty()
             assertThat(job.commandResponses).isEqualTo(expected)
         }
@@ -149,7 +182,8 @@ class BotAutomationTest(private val postgres: Boolean) {
             val expected = QualifiedPurchasePolicy.responses(job.observation, view)
 
             val responses =
-                ProjectedBotPolicy(STRATEGY_VERSION, state).responses(job.observation, view, null)
+                ProjectedBotPolicy(STRATEGY_VERSION, state)
+                    .responses(job.observation, view, null, job.seed, job.initiative)
 
             assertThat(expected).isNotEmpty()
             assertThat(responses).isEqualTo(expected)
@@ -1396,7 +1430,11 @@ private class AutomationFixture(
         service.store.update(game.gameId) { initial ->
             val bids =
                 initial.header.players.withIndex().fold(initial) { current, (index, player) ->
-                    service.driver.submit(current, player.id, Command.BidCapital(3 - index))
+                    service.driver.submit(
+                        current,
+                        player.id,
+                        Command.BidCapital(maxOf(3, initial.header.players.lastIndex) - index),
+                    )
                 }
             initial.header.players.fold(bids) { current, _ ->
                 val prompt = current.state().prompts().single() as Prompt.SinglePlayer

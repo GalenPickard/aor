@@ -295,6 +295,16 @@ A strategy seat outside the selection after a history edit falls back to the ear
 controller for those settings. Existing seats and both opt-in purchase study arms keep their
 recorded behavior.
 
+The December 26 controller adds tactics after the December 23 choice for all three- and
+six-player setups in that selection. At three seats, [bid pricing](../server/src/main/kotlin/dev/aragos/aor/InitiativePricing.kt)
+weighs priority against other uses for cash while keeping the chosen token count. For War,
+Civil War and Alchemist’s Gold, [targeting](../server/src/main/kotlin/dev/aragos/aor/EventTargeting.kt)
+compares the likely damage and the threat from each legal rival. It uses public turn order
+and the worker’s decision seed to break ties. The worker still selects the card and when to play
+it. At six seats a negative bid spending the entire treasury becomes zero. Both bids receive
+zero tokens. The server combines the adjustments into one response per original choice.
+Agreements still take precedence. Existing games keep their saved assignments.
+
 ### Optional playtesting
 
 Only the sole human in an eligible new game can opt in. Every automated seat in that game

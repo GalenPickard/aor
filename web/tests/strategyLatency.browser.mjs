@@ -3,12 +3,14 @@ import {readFile, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createGame, open} from './browser-support.mjs';
 
-// Run twice with the same AOR_BROWSER_ARTIFACTS directory, first AOR_STRATEGY_POLICY=false,
+// Run twice with the same AOR_BROWSER_ARTIFACTS directory, first AOR_TACTICS_POLICY=false,
 // then enabled. AOR_WEB_DIR points the installed Ktor server at the production web/dist.
-const {AOR_BROWSER_ARTIFACTS, AOR_STRATEGY_POLICY, AOR_WEB_DIR, MAP_API_URL} = process.env;
+const {AOR_BROWSER_ARTIFACTS, AOR_STRATEGY_POLICY, AOR_TACTICS_POLICY, AOR_WEB_DIR, MAP_API_URL} = process.env;
 assert(AOR_WEB_DIR, 'Use AOR_WEB_DIR to serve the production browser build.');
-const candidate = AOR_STRATEGY_POLICY !== 'false';
-const label = candidate ? 'strategy' : 'incumbent';
+const strategy = 'aor-hard-2026-12-23-1';
+const tactics = 'aor-hard-2026-12-26-1';
+const candidate = AOR_STRATEGY_POLICY !== 'false' && AOR_TACTICS_POLICY !== 'false';
+const label = candidate ? 'tactics' : 'incumbent';
 const reportPath = name => join(AOR_BROWSER_ARTIFACTS, name + '-latency.json');
 const baseline = candidate ? JSON.parse(await readFile(reportPath('incumbent'), 'utf8')) : null;
 
@@ -95,7 +97,12 @@ async function sample(count) {
     const [viewer] = game.links;
     const opening = await game.send(viewer, 'bid-capital 0');
     const version = opening.automation.players[0].policyVersion;
-    assert.equal(version === 'aor-hard-2026-12-23-1', candidate, 'Check the selected controller');
+    if (AOR_STRATEGY_POLICY === 'false') {
+        assert(![strategy, tactics].includes(version), 'Disabling strategy also disables tactics');
+    } else {
+        const expected = candidate && (count === 3 || count === 6) ? tactics : strategy;
+        assert.equal(version, expected, 'Check the selected controller');
+    }
     await page.send('Network.clearBrowserCache');
     await page.send('Page.navigate', {url: MAP_API_URL + viewer.path});
     await page.wait(`location.pathname === '/games/${game.created.gameId}' && window.handoff`, 'new bot room');

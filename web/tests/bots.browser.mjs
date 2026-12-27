@@ -60,7 +60,7 @@ async function verifyOpeningTokenPurchases() {
     assert.equal(choosing.game.stage, 'CAPITAL_CHOICE');
     await send('choose-capital venice');
     const sealed = await waitState(snapshot => snapshot.game.stage === 'TOKEN_PURCHASE' &&
-        snapshot.submitted.length === 3, 'all three workers submit their token purchases');
+        snapshot.submitted.length === snapshot.automation.players.length, 'all bots submit their token purchases');
     assert.deepEqual(sealed.game.revealedTokenPurchases, {});
     const revealed = await send('buy-tokens 0');
     const bids = await page.evaluate('window.observedTokenBids');
@@ -336,11 +336,12 @@ try {
     await page.wait(`document.querySelector('.bot-controls').textContent.includes('ended')`, 'terminal automation status');
     assert.equal(await page.evaluate(`document.querySelector('.bot-controls button') === null`), true, 'Closed games expose no automation mutation');
     const strategy = 'aor-hard-2026-12-23-1';
-    for (const count of [3, 4, 5, 6]) {
-        await openBotRoom(count, strategy);
-        if (count === 4) await verifyOpeningTokenPurchases();
+    const tactics = 'aor-hard-2026-12-26-1';
+    for (const [count, version] of [[3, tactics], [4, strategy], [5, strategy], [6, tactics]]) {
+        await openBotRoom(count, version);
+        if (count !== 5) await verifyOpeningTokenPurchases();
     }
-    await openBotRoom(3, strategy, {map: 'european'});
+    await openBotRoom(3, tactics, {map: 'european'});
     await openBotRoom(4, strategy, {map: 'european', 'deck-modification': 'enabled'});
     await verifyOpeningTokenPurchases();
     await openBotRoom(4, strategy, {map: 'european'});

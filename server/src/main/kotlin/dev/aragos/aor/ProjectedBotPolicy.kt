@@ -5,25 +5,27 @@ import dev.aragos.aor.ai.CARD_SURPLUS_VERSION
 import dev.aragos.aor.ai.MARKET_BID_VERSION
 import dev.aragos.aor.ai.MarketBidPolicy
 import dev.aragos.aor.ai.PURCHASE_VERSION
+import dev.aragos.aor.ai.PhaseInitiativeInput
 import dev.aragos.aor.ai.QUALIFIED_OPENING_AND_PATRONAGE_VERSION
 import dev.aragos.aor.ai.QualifiedHardPolicy
 import dev.aragos.aor.ai.QualifiedPurchasePolicy
-import dev.aragos.aor.ai.STRATEGY_VERSION
 import dev.aragos.aor.ai.StrategyPolicy
+import dev.aragos.aor.ai.TACTICS_VERSION
 
 /**
  * The recorded seat's policy at one decision, including the effective setup after history edits.
  */
 internal class ProjectedBotPolicy(storedVersion: String, private val state: GameState) {
     private val count = state.header.players.size
-    private val strategy =
-        storedVersion == STRATEGY_VERSION && StrategyQualification.appliesTo(state)
+    private val strategySeat = StrategyQualification.usesStrategy(storedVersion)
+    private val strategy = strategySeat && StrategyQualification.appliesTo(state)
+    private val tactics = storedVersion == TACTICS_VERSION
 
     // The strategy was fitted over the pre-purchase controller. Outside its selection, return to
     // the incumbent including the December 19 purchases wherever those were qualified.
     private val baseVersion =
         when {
-            storedVersion != STRATEGY_VERSION -> storedVersion
+            !strategySeat -> storedVersion
             !strategy && PurchaseQualification.appliesTo(state) -> PURCHASE_VERSION
             else -> MarketBidQualification.controllerVersion(count, state.rules)
         }
@@ -45,20 +47,44 @@ internal class ProjectedBotPolicy(storedVersion: String, private val state: Game
         observation: BotObservation,
         view: GameView,
         agreementSeat: BotAgreementSeat?,
+        seed: Int,
+        initiative: PhaseInitiativeInput?,
     ): Map<String, String> {
         val base = baseResponses(observation, view).orEmpty()
         if (!strategy) return base
         if (agreementSeat?.let(BotAgreementDecisions::promisedPlay) != null) return emptyMap()
-        val adjustments = StrategyPolicy.responses(observation, view, state.publiclyDiscardedCards)
-        if (base.isEmpty()) return adjustments
-        if (adjustments.isEmpty()) return base
+        val prior =
+            base.followedBy(
+                StrategyPolicy.responses(observation, view, state.publiclyDiscardedCards)
+            )
+        if (!tactics) return prior
+        val adjustments =
+            when {
+                count == 3 && observation.decision == "buy-tokens" ->
+                    initiativePrices(observation, view, initiative)
+                count == 3 && observation.decision == "play-cards" ->
+                    EventTargeting(observation, view, seed).replacements
+                count == 6 &&
+                    observation.decision == "buy-tokens" &&
+                    observation.availableCash > 0 ->
+                    // Both bids receive zero tokens. Forgo priority and keep the treasury.
+                    mapOf(
+                        Command.BuyTokens(-observation.availableCash).toText() to
+                            Command.BuyTokens(0).toText()
+                    )
+                else -> return prior
+            }
+        return prior.followedBy(adjustments)
+    }
 
-        // Each strategy adjustment targets the completed predecessor choice, including any
-        // December 7 market bid. The browser performs a single lookup on its raw worker choice.
-        return (base.keys + adjustments.keys)
+    /** Each layer acts on the preceding choice. The worker looks up its raw choice just once. */
+    private fun Map<String, String>.followedBy(next: Map<String, String>): Map<String, String> {
+        if (isEmpty()) return next
+        if (next.isEmpty()) return this
+        return (keys + next.keys)
             .associateWith { raw ->
-                val prior = base[raw] ?: raw
-                adjustments[prior] ?: prior
+                val prior = this[raw] ?: raw
+                next[prior] ?: prior
             }
             .filter { (raw, command) -> raw != command }
     }

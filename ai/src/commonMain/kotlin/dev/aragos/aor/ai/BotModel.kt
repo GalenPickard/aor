@@ -29,6 +29,9 @@ const val PURCHASE_VERSION = "aor-hard-2026-12-19-1"
 /** Stored identity for the qualified token, advance and commodity strategy. */
 const val STRATEGY_VERSION = "aor-hard-2026-12-23-1"
 
+/** Stored identity for the three- and six-player tactics applied after the strategy controller. */
+const val TACTICS_VERSION = "aor-hard-2026-12-26-1"
+
 private const val SIX_PLAYER_EXPANSION_VERSION = "aor-hard-2026-12-01-1"
 
 /** Count-specific incumbent used wherever a newer setup-specific policy is unavailable. */
@@ -55,6 +58,7 @@ val hardCheckpointVersions: Set<String> =
         CARD_SURPLUS_VERSION,
         PURCHASE_VERSION,
         STRATEGY_VERSION,
+        TACTICS_VERSION,
     )
 
 /** Controller strength is independent of the rules and the engine's player identity. */

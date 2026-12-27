@@ -519,17 +519,20 @@ internal object BotAutomation {
                             )
                         val policy = ProjectedBotPolicy(bot.policyVersion, state)
                         val observation = policy.observation(baseline, view)
-                        val commandResponses =
-                            policy.responses(
-                                observation,
-                                view,
-                                agreementSeats.firstOrNull { it.seat == seat },
-                            )
+                        val seed = bot.seed xor decision.hashCode()
                         val checkpoint = bot.policyVersion in hardCheckpointVersions
                         val initiative =
                             if (checkpoint && observation.decision == "buy-tokens") {
                                 PhaseInitiativePolicy.project(view, seat)
                             } else null
+                        val commandResponses =
+                            policy.responses(
+                                observation,
+                                view,
+                                agreementSeats.firstOrNull { it.seat == seat },
+                                seed,
+                                initiative,
+                            )
                         val finish =
                             if (checkpoint && observation.decision == "purchase-advances") {
                                 FinalAdvancePlan.quote(state, view, seat)
@@ -537,7 +540,7 @@ internal object BotAutomation {
                         BotDecisionWork(
                             seat = seat,
                             difficulty = bot.difficulty,
-                            seed = bot.seed xor decision.hashCode(),
+                            seed = seed,
                             decisionId = decision,
                             submissionVersion = game.submissionVersions[seat],
                             observation = observation,
