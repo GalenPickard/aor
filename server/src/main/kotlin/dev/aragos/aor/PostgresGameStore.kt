@@ -161,41 +161,6 @@ class PostgresGameStore(internal val database: PostgresDatabase) : ManagedGameSt
         document(connection, row(connection, id)).toString()
     }
 
-    override fun <T> withPlaytestAssignment(
-        account: AccountId,
-        block: (PlaytestVersion?) -> T,
-    ): T = database.write { connection ->
-        // A separate statement takes a fresh READ COMMITTED snapshot after a competing creator
-        // commits, even when the account did not yet have any games to lock.
-        connection.prepareStatement("SELECT id FROM accounts WHERE id = ? FOR NO KEY UPDATE").use {
-            statement ->
-            statement.setString(1, account.value)
-            statement.executeQuery().use { rows ->
-                if (!rows.next()) throw ServiceFailure(400, "UNREGISTERED_PLAYER")
-            }
-        }
-        block(latestPlaytest(connection, account))
-    }
-
-    private fun latestPlaytest(connection: Connection, account: AccountId): PlaytestVersion? =
-        connection
-            .prepareStatement(
-                """
-                SELECT g.document->'playtest'->>'version' AS version
-                FROM game_players p JOIN games g ON g.id = p.game_id
-                WHERE p.account_id = ? AND g.document->'playtest'->>'version' IS NOT NULL
-                ORDER BY (g.document->>'createdAt')::bigint DESC, g.id DESC
-                LIMIT 1
-                """
-                    .trimIndent()
-            )
-            .use { statement ->
-                statement.setString(1, account.value)
-                statement.executeQuery().use { rows ->
-                    if (rows.next()) PlaytestVersion.valueOf(rows.getString("version")) else null
-                }
-            }
-
     override fun armedPlanIds(after: String?, limit: Int): List<String> =
         database.read { connection ->
             require(limit > 0) { "A plan-recovery page requires a positive limit." }

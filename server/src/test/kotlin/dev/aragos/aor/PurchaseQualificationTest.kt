@@ -2,14 +2,12 @@ package dev.aragos.aor
 
 import com.google.common.truth.Truth.assertThat
 import dev.aragos.aor.ai.CARD_SURPLUS_VERSION
-import dev.aragos.aor.ai.MARKET_BID_VERSION
 import dev.aragos.aor.ai.PURCHASE_VERSION
-import dev.aragos.aor.ai.QUALIFIED_OPENING_AND_PATRONAGE_VERSION
 import kotlin.test.Test
 
 class PurchaseQualificationTest {
     @Test
-    fun newGamesMatchTheExactThreeAndFourPlayerSelection() {
+    fun rollbackAssignmentsMatchTheExactThreeAndFourPlayerSelection() {
         val assigned =
             studyInventory().mapIndexedNotNull { index, (count, rules) ->
                 index.takeIf {
@@ -105,25 +103,6 @@ class PurchaseQualificationTest {
                 122,
                 123,
             )
-    }
-
-    @Test
-    fun controlArmRespectsTheIncumbentMarketBidSelection() {
-        val incumbent =
-            PurchaseQualification.controllerVersion(
-                4,
-                RuleOptions(map = MapRule.EUROPEAN),
-                incumbent = true,
-            )
-
-        assertThat(incumbent).isEqualTo(MARKET_BID_VERSION)
-    }
-
-    @Test
-    fun controlArmKeepsTheOriginalControllerOutsideMarketBidQualification() {
-        val incumbent = PurchaseQualification.controllerVersion(4, RuleOptions(), incumbent = true)
-
-        assertThat(incumbent).isEqualTo(QUALIFIED_OPENING_AND_PATRONAGE_VERSION)
     }
 
     @Test

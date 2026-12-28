@@ -48,7 +48,8 @@ async function openBotRoom(count, version, options = {}) {
     await page.send('Page.navigate', {url: web + playerPath});
     const opening = await waitState(snapshot => snapshot.submitted.length === count - 1,
         'the released ' + count + '-player worker submits the private opening bids');
-    assert(opening.automation.players.every(bot => bot.policyVersion === version));
+    assert.equal(opening.playtest ?? null, null);
+    assert.deepEqual(opening.automation.players.map(bot => bot.policyVersion), Array(count - 1).fill(version));
     assert.equal(opening.game.rules.map, options.map === 'european' ? 'EUROPEAN' : 'STANDARD');
 }
 
@@ -119,7 +120,7 @@ try {
     await page.click('Add automated opponent');
     await click('.automated-opponents .bot-phase-option input');
     assert.equal(await page.evaluate(`document.querySelectorAll('.automated-opponents select').length`), 0);
-    assert.match(await page.evaluate(`document.querySelector('.automated-opponents').textContent`), /experimental.*Latest update: aor-hard-/);
+    assert.match(await page.evaluate(`document.querySelector('.automated-opponents').textContent`), /experimental.*Version for 3 players: aor-hard-2026-12-26-1/);
     assert.equal(await page.evaluate('window.botWorkerInputs.length'), 0, 'Game setup does not load a model');
     await page.evaluate(`document.querySelector('.creation-settings').open = true`);
     await page.click('Friendly game');

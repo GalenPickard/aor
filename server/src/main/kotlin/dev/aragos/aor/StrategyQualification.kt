@@ -3,7 +3,7 @@ package dev.aragos.aor
 import dev.aragos.aor.ai.STRATEGY_VERSION
 import dev.aragos.aor.ai.TACTICS_VERSION
 
-/** Assignment uses the effective setup. The opt-in purchase study retains its two original arms. */
+/** All new automated seats use the latest enabled controller qualified for the effective setup. */
 internal object StrategyQualification {
     private val setups = QualifiedSetups("strategy-2026-12-23.json", RebuiltMarkerBonus.INCLUDE)
     private val enabled = newAssignmentsEnabled("AOR_STRATEGY_POLICY")
@@ -16,24 +16,28 @@ internal object StrategyQualification {
             else -> PurchaseQualification.latestVersion
         }
 
+    /** Only advertise a version when every supported setup at that count uses it. */
+    val versionsByPlayerCount: Map<Int, String> =
+        if (enabled) {
+            (3..6).associateWith { count ->
+                if (tacticsEnabled && (count == 3 || count == 6)) TACTICS_VERSION
+                else STRATEGY_VERSION
+            }
+        } else {
+            // Older rollback policies vary by rule options at the same table size.
+            emptyMap()
+        }
+
     fun usesStrategy(version: String): Boolean =
         version == STRATEGY_VERSION || version == TACTICS_VERSION
 
     fun controllerVersion(
         playerCount: Int,
         rules: RuleOptions,
-        study: PlaytestVersion? = null,
     ): String {
-        if (study == null && enabled && setups.includes(playerCount, rules)) {
-            // All 64 three-player and 48 six-player setups in this selection qualified.
-            if (tacticsEnabled && (playerCount == 3 || playerCount == 6)) return TACTICS_VERSION
-            return STRATEGY_VERSION
-        }
-        return PurchaseQualification.controllerVersion(
-            playerCount,
-            rules,
-            incumbent = study == PlaytestVersion.INCUMBENT,
-        )
+        val version = versionsByPlayerCount[playerCount]
+        if (version != null && setups.includes(playerCount, rules)) return version
+        return PurchaseQualification.controllerVersion(playerCount, rules)
     }
 
     /**

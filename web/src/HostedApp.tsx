@@ -6,9 +6,8 @@ import {browserLocalPersistence, createUserWithEmailAndPassword, getAuth, Google
     signInWithPopup, signOut} from 'firebase/auth';
 import type {Auth, User} from 'firebase/auth';
 import {errorCode, request, setAuthentication} from './api';
-import type {Account, ApplicationConfig, CreatedGame, GamePage, GameSummary, Session} from './api';
+import type {Account, ApplicationConfig, AutomataConfig, CreatedGame, GamePage, GameSummary, Session} from './api';
 import {FeedbackInbox, FeedbackInboxLink} from './FeedbackInbox';
-import {PlaytestOptIn, playtestSelection} from './PlaytestOptIn';
 import {AutomatedOpponents} from './AutomatedOpponents';
 import {ChoiceButtons} from './DecisionControls';
 import {defaultVariants, migrateVariants, validVariants, Variants} from './Variants';
@@ -40,7 +39,6 @@ const errors: Record<string, string> = {
     HANDLE_UNAVAILABLE: t('hosted.that-handle-is-already-registered'),
     INVALID_ACCOUNT: t('hosted.use-a-324-character-handle'),
     GAME_CREATION_FORBIDDEN: t('hosted.an-administrator-needs-to-approve'),
-    PLAYTEST_UNAVAILABLE: t('error.PLAYTEST_UNAVAILABLE'),
     UNREGISTERED_PLAYER: t('hosted.one-of-these-players-is'),
     STALE_REVISION: t('hosted.the-game-changed-refresh-the'),
     HISTORY_RANDOMNESS_CHANGED: t('hosted.the-replacement-must-preserve-all'),
@@ -186,7 +184,7 @@ function VerifyEmail({user, refresh}: {user: User; refresh: (user: User) => Prom
     </main>;
 }
 
-function RegisteredGameForm({me, automataVersion}: {me: Account; automataVersion?: string}) {
+function RegisteredGameForm({me, automata}: {me: Account; automata?: AutomataConfig}) {
     const [name, setName] = useState('');
     const [players, setPlayers] = useState<Account[]>([me]);
     const [botCount, setBotCount] = useState(0);
@@ -218,7 +216,7 @@ function RegisteredGameForm({me, automataVersion}: {me: Account; automataVersion
             const result = await request<CreatedGame>('/api/games', undefined, {
                 name: name.trim(), players: players.map(player => player.id),
                 bots: Array.from({length: botCount}, () => ({})), pauseAfterPhase: botCount > 0 && pauseAfterPhase,
-                options: variants, undoPolicy, ...playtestSelection(event.currentTarget),
+                options: variants, undoPolicy,
             });
             window.location.assign(`/games/${result.gameId}`);
         } catch (failure) {setError(message(failure)); setBusy(false);}
@@ -236,12 +234,11 @@ function RegisteredGameForm({me, automataVersion}: {me: Account; automataVersion
                 <button type="button" className="secondary" disabled={busy || seatCount >= 6} onClick={() => addPlayer(player)}>{t('hosted.add')}</button>
             </li>)}</ul>}
             <AutomatedOpponents count={botCount} onChange={setBotCount}
-                pauseAfterPhase={pauseAfterPhase} onPauseAfterPhaseChange={setPauseAfterPhase} humanCount={players.length} version={automataVersion} disabled={busy}/>
+                pauseAfterPhase={pauseAfterPhase} onPauseAfterPhaseChange={setPauseAfterPhase} humanCount={players.length} automata={automata} disabled={busy}/>
             <details className="creation-settings"><summary>{t('table.configuration')}</summary>
             <Variants value={variants} onChange={setVariants} disabled={busy}/>
             <p>{t('history.policy')} <HelpLink topic="history" label="Undo policies"/></p><ChoiceButtons label={t('history.policy')} value={undoPolicy} onChange={setUndoPolicy} disabled={busy} choices={['regular-turn', 'competitive', 'friendly-turn', 'linear-game'].map(value => ({value, label: t(`undoPolicy.${value}`)}))}/>
             {undoPolicy === 'linear-game' && <p className="small">{t('history.linearDescription')}</p>}</details>
-            <PlaytestOptIn humans={players.length} bots={botCount} options={variants} disabled={busy}/>
             <Problem value={error}/><button disabled={busy || seatCount < 3}>{busy ? t('hosted.creating') : t('hosted.create-game')}</button>
         </form>}
     </details>;
@@ -392,7 +389,7 @@ function GameRow({game}: {game: GameSummary}) {
         <span className="game-row-stage">{game.stage && t(`stage.${game.stage}`)}</span></>;
 }
 
-interface DashboardProps {me?: Account; automataVersion?: string; signIn?: ReactNode}
+interface DashboardProps {me?: Account; automata?: AutomataConfig; signIn?: ReactNode}
 
 export function Dashboard(props: DashboardProps) {
     if (new URLSearchParams(window.location.search).get('feedback') === '1') {
@@ -404,7 +401,7 @@ export function Dashboard(props: DashboardProps) {
     return <GameDirectory {...props}/>;
 }
 
-function GameDirectory({me, automataVersion, signIn}: DashboardProps) {
+function GameDirectory({me, automata, signIn}: DashboardProps) {
     const [hasTurn, setHasTurn] = useState(false);
     useTurnFavicon(hasTurn ? 'ready' : 'waiting');
     useEffect(() => me && startPolling({intervalMs: 30000, backgroundIntervalMs: 30000,
@@ -484,7 +481,7 @@ function GameDirectory({me, automataVersion, signIn}: DashboardProps) {
                     {page.nextCursor && <button className="secondary" disabled={busy} onClick={() => setCursor(page.nextCursor)}>{t('hosted.next-page')}</button>}</div>
             </div>
         </section>
-        {me ? <RegisteredGameForm me={me} automataVersion={automataVersion}/> :
+        {me ? <RegisteredGameForm me={me} automata={automata}/> :
             <section className="public-account" id="sign-in" tabIndex={-1} aria-labelledby="public-account-title">
                 <h2 id="public-account-title">{t('hosted.sign-in-to-play')}</h2>
                 <p>{t('hosted.join-note')}</p>
@@ -545,6 +542,6 @@ export default function HostedApp({config, game}: {config: ApplicationConfig; ga
             : error ? <main className="landing panel"><Problem value={error}/><button onClick={() => {void refresh();}}>{t('hosted.retry')}</button></main>
             : !session?.emailVerified ? <VerifyEmail key={user.uid} user={user} refresh={refresh}/>
             : !session.account ? <Register refresh={() => refresh()}/>
-            : <div key={user.uid}>{game ?? <Dashboard me={session.account} automataVersion={config.automataVersion}/>}</div>}
+            : <div key={user.uid}>{game ?? <Dashboard me={session.account} automata={config}/>}</div>}
     </AccountContext.Provider>;
 }

@@ -287,13 +287,12 @@ measure that opponent. Verify equivalence or compare afresh before adopting a la
 The December 23 [strategy controller](../ai/src/commonMain/kotlin/dev/aragos/aor/ai/StrategyPolicy.kt)
 adjusts token bids and advance purchases at three through six seats, plus commodity timing at
 three seats. The [selection](../server/src/main/resources/automata/strategy-2026-12-23.json)
-applies to ordinary new games that count event rebuilds. The worker uses its existing checkpoint.
+applies to new games that count event rebuilds. The worker uses its existing checkpoint.
 The server composes the strategy with any applicable market bid and replaces the December 19
 purchase evaluator. It uses the acting seat’s offers, current projections and publicly revealed
 discards. An agreed card play takes precedence. Threshold ties keep the predecessor’s choice.
 A strategy seat outside the selection after a history edit falls back to the earlier Hard
-controller for those settings. Existing seats and both opt-in purchase study arms keep their
-recorded behavior.
+controller for those settings. Existing seats keep their recorded behavior.
 
 The December 26 controller adds tactics after the December 23 choice for all three- and
 six-player setups in that selection. At three seats, [bid pricing](../server/src/main/kotlin/dev/aragos/aor/InitiativePricing.kt)
@@ -305,23 +304,25 @@ it. At six seats a negative bid spending the entire treasury becomes zero. Both 
 zero tokens. The server combines the adjustments into one response per original choice.
 Agreements still take precedence. Existing games keep their saved assignments.
 
-### Optional playtesting
+### New games and the retired purchase playtest
 
-Only the sole human in an eligible new game can opt in. Every automated seat in that game
-gets the same version. The first assignment is random. Subsequent independent hosted enrollments
-alternate from the account's latest participating game, including unfinished games. Local links
-have no cross-game account. After a completed or abandoned game, the creator can rate difficulty
-and optionally comment, or skip. Either action reveals the assignment and enables one explicitly
-requested, opposite-version rematch with fresh randomness and credentials. Retries open that
-same successor. The creator must still have permission to start games.
+All automated seats in a new game share the latest enabled controller qualified for its
+total player count and rules. With the default switches, every supported three- or six-player
+setup uses December 26 Hard and every four- or five-player setup uses December 23 Hard.
+Account history and the number of human seats do not affect this choice. The setup screen
+uses `automataVersionsByPlayerCount` from `/api/config` when a table size has one version
+across all supported rules. Older clients see no eligible setups. An explicit request to
+enroll fails with `PLAYTEST_UNAVAILABLE`.
 
-The interface hides the assignment during play. This is a courtesy blind comparison because
-the creator controls the browser that runs the bots and can inspect their inputs. Enrollment,
-aggregate client-reported decision time and the revision-bound response live outside replay.
-Responses stay out of player views, logs and feedback attachments. Withdrawal clears current
-study metadata without changing the game's controller or history. Historical backups may retain
-earlier records. [Admin results](deployment.md#game-operations-and-programmatic-access) link
-rematches and distinguish abandonment, edited histories and skipped responses. Keep private
+Games from the purchase comparison keep their saved controllers. During play the interface
+hides the assignment. After completion or abandonment only the participant sees it in results.
+No new ratings, worker timings or comparison rematches are accepted. Older clients can retry
+an existing response or recover an already created rematch after a lost reply.
+
+Study metadata lives outside replay. Responses stay out of player views, logs and feedback
+attachments. Withdrawal clears current study metadata without changing controllers or history.
+Historical backups may retain earlier records. [Admin results](deployment.md#game-operations-and-programmatic-access)
+link rematches and distinguish abandonment, edited histories and skipped responses. Keep private
 reports and identifiers out of training and off research hosts.
 
 ## Lifecycle and activity

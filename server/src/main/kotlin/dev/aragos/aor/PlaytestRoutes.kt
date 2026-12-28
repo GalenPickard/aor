@@ -22,9 +22,10 @@ internal fun Route.playtestRoutes(service: GameService, hosted: HostedServices?)
         call.api {
             val body = call.body()
             body.fieldsOnly("players", "options")
-            val eligible =
-                PurchaseQualification.includes(body.field("players").integer(), body.rules())
-            call.respondJson(mapOf("eligible" to eligible))
+            // Older clients check the setup before offering enrollment.
+            body.field("players").integer()
+            body.rules()
+            call.respondJson(mapOf("eligible" to false))
         }
     }
     post("/api/games/{id}/playtest") {
@@ -33,7 +34,7 @@ internal fun Route.playtestRoutes(service: GameService, hosted: HostedServices?)
             val access = call.gameAccess(hosted)
             call.respondJson(
                 withContext(Dispatchers.IO) {
-                    service.answerPlaytest(call.gameId(), access, response)
+                    service.recoverPlaytestResponse(call.gameId(), access, response)
                 }
             )
         }
@@ -62,7 +63,7 @@ internal fun Route.playtestRoutes(service: GameService, hosted: HostedServices?)
                             }
                             GameAccess.Account(creator.id)
                         }
-                    service.rematch(call.gameId(), access)
+                    service.recoverRematch(call.gameId(), access)
                 }
             )
         }

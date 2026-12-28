@@ -198,7 +198,10 @@ fun Application.module(
                 if (undoPolicy == UndoPolicy.FRIENDLY_GAME)
                     throw ServiceFailure(400, "INVALID_UNDO_POLICY")
                 val rules = body.rules()
-                val playtest = body["playtest"]?.boolean() ?: false
+                // Older clients may still send the retired opt-in flag.
+                if (body["playtest"]?.boolean() == true) {
+                    throw ServiceFailure(422, "PLAYTEST_UNAVAILABLE")
+                }
                 val result =
                     withContext(Dispatchers.IO) {
                         val players = body.field("players").array().map(JsonNode::string)
@@ -210,7 +213,6 @@ fun Application.module(
                                 name,
                                 bots,
                                 pauseAfterPhase,
-                                playtest,
                             )
                         } else {
                             hosted.create(
@@ -221,7 +223,6 @@ fun Application.module(
                                 name,
                                 bots,
                                 pauseAfterPhase,
-                                playtest,
                             )
                         }
                     }

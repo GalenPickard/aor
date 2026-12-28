@@ -44,7 +44,7 @@ window.portalRequests = [];
 window.portalHasTurn = true;
 const nativeFetch = window.fetch.bind(window);
 window.fetch = async (input, init) => {
-    if (input === '/api/playtests/eligibility' || String(input).startsWith('blob:')) return nativeFetch(input, init);
+    if (String(input).startsWith('blob:')) return nativeFetch(input, init);
     const path = String(input);
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     window.portalRequests.push({path, body});

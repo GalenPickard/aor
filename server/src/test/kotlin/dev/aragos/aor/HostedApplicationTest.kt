@@ -3,6 +3,8 @@ package dev.aragos.aor
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.google.common.truth.Truth.assertThat
 import dev.aragos.aor.ai.BOT_POLICY_VERSION
+import dev.aragos.aor.ai.PURCHASE_VERSION
+import dev.aragos.aor.ai.QUALIFIED_OPENING_AND_PATRONAGE_VERSION
 import dev.aragos.aor.ai.STRATEGY_VERSION
 import dev.aragos.aor.ai.TACTICS_VERSION
 import io.ktor.client.HttpClient
@@ -26,8 +28,6 @@ import java.nio.file.Path
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
 import javax.imageio.ImageIO
 import kotlin.test.Test
@@ -298,42 +298,52 @@ class HostedApplicationTest(private val postgres: Boolean) {
         )
 
     @Test
-    fun playtestEligibilityDependsOnTheExactSetup() = withHosted {
-        val path = "/api/playtests/eligibility"
-        val standard = post(path, "alice", mapOf("players" to 3))
-        val european =
-            post(path, "alice", mapOf("players" to 3, "options" to mapOf("map" to "european")))
+    fun formerlyEligibleTablesNoLongerOfferThePurchasePlaytest() = withHosted {
+        for (count in 3..4) {
+            val response = post("/api/playtests/eligibility", "alice", mapOf("players" to count))
 
-        assertThat(json.readTree(standard.bodyAsText()).field("eligible").boolean()).isTrue()
-        assertThat(json.readTree(european.bodyAsText()).field("eligible").boolean()).isFalse()
+            assertThat(response.status).isEqualTo(HttpStatusCode.OK)
+            assertThat(json.readTree(response.bodyAsText()).field("eligible").boolean()).isFalse()
+        }
     }
 
     @Test
-    fun eligibleSoloGameRequiresExplicitPlaytestConsent() = withHosted {
-        val response = post("/api/games", "alice", soloRequest)
+    fun everyNewOpponentUsesTheQualifiedControllerEvenForAPreviousParticipant() = withHosted {
+        legacyPlaytest()
+        val versions =
+            mapOf(
+                3 to TACTICS_VERSION,
+                4 to STRATEGY_VERSION,
+                5 to STRATEGY_VERSION,
+                6 to TACTICS_VERSION,
+            )
+        for ((count, version) in versions) {
+            val request = soloRequest + ("bots" to List(count - 1) { emptyMap<String, String>() })
 
-        val id = json.readTree(response.bodyAsText()).field("gameId").string()
-        assertThat(store.read(id).playtest).isNull()
+            val response = post("/api/games", "alice", request)
+
+            assertThat(response.status).isEqualTo(HttpStatusCode.Created)
+            val game = store.read(json.readTree(response.bodyAsText()).field("gameId").string())
+            assertThat(game.playtest).isNull()
+            assertThat(game.bots.values.map(AutomatedPlayer::policyVersion))
+                .containsExactlyElementsIn(List(count - 1) { version })
+        }
     }
 
     @Test
-    fun consentEnrollsTheCreatorWithoutRevealingTheAssignedVersion() = withHosted {
+    fun olderClientsCanStillCreateAnOrdinaryGameWithTheOptInFlagOff() = withHosted {
+        val response = post("/api/games", "alice", soloRequest + ("playtest" to false))
+
+        assertThat(response.status).isEqualTo(HttpStatusCode.Created)
+        val game = store.read(json.readTree(response.bodyAsText()).field("gameId").string())
+        assertThat(game.playtest).isNull()
+        assertThat(game.bots.values.map(AutomatedPlayer::policyVersion))
+            .containsExactly(TACTICS_VERSION, TACTICS_VERSION)
+    }
+
+    @Test
+    fun aStaleOptInCannotStartAPurchasePlaytest() = withHosted {
         val response = post("/api/games", "alice", soloRequest + ("playtest" to true))
-        val id = json.readTree(response.bodyAsText()).field("gameId").string()
-        val view = json.readTree(get("/api/games/$id", "alice").bodyAsText())
-
-        assertThat(store.read(id).playtest).isNotNull()
-        assertThat(view.field("playtest").field("version").isNull).isTrue()
-        assertThat(view["automation"]["players"].map { it["policyVersion"].asText() })
-            .containsExactly("hard", "hard")
-    }
-
-    @Test
-    fun playtestCreationRejectsAnUnqualifiedConfiguration() = withHosted {
-        val request =
-            soloRequest + mapOf("playtest" to true, "options" to mapOf("map" to "european"))
-
-        val response = post("/api/games", "alice", request)
 
         assertThat(response.status).isEqualTo(HttpStatusCode.UnprocessableEntity)
         assertThat(json.readTree(response.bodyAsText())["code"].asText())
@@ -342,81 +352,19 @@ class HostedApplicationTest(private val postgres: Boolean) {
     }
 
     @Test
-    fun aCreatorCannotEnrollAnotherHumanInAPlaytest() = withHosted {
-        val request = soloRequest + mapOf("playtest" to true, "players" to listOf("alice", "bob"))
+    fun anActiveLegacyPlaytestStillMasksTheAssignment() = withHosted {
+        val game = legacyPlaytest()
 
-        val response = post("/api/games", "alice", request)
+        val view = json.readTree(get("/api/games/${game.id}", "alice").bodyAsText())
 
-        assertThat(response.status).isEqualTo(HttpStatusCode.UnprocessableEntity)
-        assertThat(store.ids()).isEmpty()
-    }
-
-    @Test
-    fun latestPlaytestUsesCreationTimeEvenWhenBothGamesAreUnfinished() = withHosted {
-        val latest = store.update(automatedGame(playtest = true).gameId) { it.copy(createdAt = 10) }
-        val earlier = store.update(automatedGame(playtest = true).gameId) { it.copy(createdAt = 9) }
-        val unrelated = game().gameId
-        val document = json.readTree(store.document(unrelated)) as ObjectNode
-        document.remove("header")
-        replaceDocument(unrelated, document)
-
-        val version = store.withPlaytestAssignment(AccountId("alice")) { it }
-
-        assertThat(version).isNotNull()
-        assertThat(version).isEqualTo(latest.playtest?.version)
-        assertThat(version).isNotEqualTo(earlier.playtest?.version)
-    }
-
-    @Test
-    fun latestPlaytestBreaksTiedCreationTimesByDescendingGameId() = withHosted {
-        val games =
-            List(2) {
-                store.update(automatedGame(playtest = true).gameId) { game ->
-                    game.copy(createdAt = 1)
-                }
-            }
-
-        val version = store.withPlaytestAssignment(AccountId("alice")) { it }
-
-        assertThat(version).isEqualTo(games.maxBy(StoredGame::id).playtest?.version)
-    }
-
-    @Test
-    fun latestPlaytestIgnoresOtherAccounts() = withHosted {
-        automatedGame(playtest = true)
-        game()
-
-        val version = store.withPlaytestAssignment(AccountId("bob")) { it }
-
-        assertThat(version).isNull()
-    }
-
-    @Test
-    fun simultaneousPlaytestsForOneAccountReceiveDifferentVersions() = withHosted {
-        automatedGame(playtest = true)
-        val start = CountDownLatch(1)
-        val pool = Executors.newFixedThreadPool(2)
-        val versions =
-            try {
-                val requests =
-                    List(2) {
-                        pool.submit<CreatedGame> {
-                            start.await()
-                            automatedGame(playtest = true)
-                        }
-                    }
-                start.countDown()
-                requests.map { store.read(it.get().gameId).playtest?.version }
-            } finally {
-                pool.shutdownNow()
-            }
-
-        assertThat(versions).containsExactly(PlaytestVersion.INCUMBENT, PlaytestVersion.IMPROVED)
+        assertThat(view.field("playtest").field("version").isNull).isTrue()
+        assertThat(view["automation"]["players"].map { it["policyVersion"].asText() })
+            .containsExactly("hard", "hard")
     }
 
     @Test
     fun aPlaytestCannotBeRatedBeforeTheGameEnds() = withHosted {
-        val game = store.read(automatedGame(playtest = true).gameId)
+        val game = legacyPlaytest()
 
         val response = post("/api/games/${game.id}/playtest", "alice", rating(game))
 
@@ -427,45 +375,40 @@ class HostedApplicationTest(private val postgres: Boolean) {
     }
 
     @Test
-    fun anAbandonedPlaytestAcceptsFeedbackAndRefreshesTheCreatorsVersion() = withHosted {
+    fun anAbandonedPlaytestRevealsTheAssignedVersionToItsCreatorWithoutASurvey() = withHosted {
         val game = abandonedPlaytest()
-        val path = "/api/games/${game.id}"
-        val before = get(path, "alice")
-        val answer = rating(game)
 
-        val response = post("$path/playtest", "alice", answer)
-        val after =
-            client.get(path) {
-                bearerAuth("alice")
-                header(HttpHeaders.IfNoneMatch, before.headers[HttpHeaders.ETag])
-            }
-        val saved = GameDocuments.read(game.id, store.document(game.id))
+        val view = json.readTree(get("/api/games/${game.id}", "alice").bodyAsText())
 
-        assertThat(response.status).isEqualTo(HttpStatusCode.OK)
-        assertThat(saved.playtest?.response).isEqualTo(answer)
-        assertThat(saved.revisions).isEqualTo(game.revisions)
-        assertThat(after.status).isEqualTo(HttpStatusCode.OK)
-        assertThat(after.headers[HttpHeaders.ETag]).isNotEqualTo(before.headers[HttpHeaders.ETag])
-        assertThat(json.readTree(after.bodyAsText())["playtest"]["version"].asText())
-            .isEqualTo(game.playtest?.version?.name)
+        assertThat(view["playtest"]["version"].asText()).isEqualTo(game.playtest?.version?.name)
+        assertThat(store.read(game.id).playtest?.response).isNull()
     }
 
     @Test
-    fun spectatorAndAdministratorViewsStayPrivateAndUnchangedAfterFeedback() = withHosted {
+    fun aCompletedPlaytestCannotCollectNewFeedback() = withHosted {
         val game = abandonedPlaytest()
-        val path = "/api/games/${game.id}"
-        val before = client.get(path)
-        val answer = rating(game)
 
-        val submitted = post("$path/playtest", "alice", answer)
+        val response = post("/api/games/${game.id}/playtest", "alice", rating(game))
+
+        assertThat(response.status).isEqualTo(HttpStatusCode.Conflict)
+        assertThat(json.readTree(response.bodyAsText())["code"].asText())
+            .isEqualTo("PLAYTEST_UNAVAILABLE")
+        assertThat(store.read(game.id)).isEqualTo(game)
+    }
+
+    @Test
+    fun spectatorAndAdministratorViewsHideHistoricalPlaytestData() = withHosted {
+        val game = ratedPlaytest()
+        val path = "/api/games/${game.id}"
+
         val views = listOf(client.get(path), get(path, "outsider"), get(path, "admin"))
 
-        assertThat(submitted.status).isEqualTo(HttpStatusCode.OK)
         for (view in views) {
             val body = view.bodyAsText()
             val snapshot = json.readTree(body)
             assertThat(view.status).isEqualTo(HttpStatusCode.OK)
-            assertThat(view.headers[HttpHeaders.ETag]).isEqualTo(before.headers[HttpHeaders.ETag])
+            assertThat(view.headers[HttpHeaders.ETag])
+                .isEqualTo(views.first().headers[HttpHeaders.ETag])
             assertThat(snapshot.hasNonNull("playtest")).isFalse()
             assertThat(snapshot["automation"]["players"].map { it["policyVersion"].asText() })
                 .containsExactly("hard", "hard")
@@ -508,27 +451,20 @@ class HostedApplicationTest(private val postgres: Boolean) {
     }
 
     @Test
-    fun repeatedSkipRevealsTheSameVersionWithoutSavingARating() = withHosted {
-        val game = abandonedPlaytest()
-        val skip = mapOf("revision" to game.revision, "skip" to true)
-        val path = "/api/games/${game.id}/playtest"
-        val first = post(path, "alice", skip)
+    fun aRetryOfAnExistingSurveyResponseRecoversTheSavedVersion() = withHosted {
+        val game = ratedPlaytest()
 
-        val retry = post(path, "alice", skip)
+        val retry = post("/api/games/${game.id}/playtest", "alice", rating(game))
 
         assertThat(retry.status).isEqualTo(HttpStatusCode.OK)
-        assertThat(retry.bodyAsText()).isEqualTo(first.bodyAsText())
         assertThat(json.readTree(retry.bodyAsText())["version"].asText())
             .isEqualTo(game.playtest?.version?.name)
-        assertThat(store.read(game.id).playtest?.response)
-            .isEqualTo(
-                PlaytestResponse(game.revision, skip = true, difficulty = null, comment = null)
-            )
+        assertThat(store.read(game.id)).isEqualTo(game)
     }
 
     @Test
     fun withdrawingConsentPreservesOpponentsAndGameHistory() = withHosted {
-        val game = store.read(automatedGame(playtest = true).gameId)
+        val game = legacyPlaytest()
         val path = "/api/games/${game.id}/playtest/withdraw"
 
         val response = post(path, "alice", emptyMap<String, String>())
@@ -540,7 +476,7 @@ class HostedApplicationTest(private val postgres: Boolean) {
 
     @Test
     fun aSpectatorCannotWithdrawSomeoneElsesPlaytest() = withHosted {
-        val game = store.read(automatedGame(playtest = true).gameId)
+        val game = legacyPlaytest()
 
         val response =
             post("/api/games/${game.id}/playtest/withdraw", "outsider", emptyMap<String, String>())
@@ -550,13 +486,15 @@ class HostedApplicationTest(private val postgres: Boolean) {
     }
 
     @Test
-    fun aRematchRequiresASurveyAnswerOrSkip() = withHosted {
-        val game = abandonedPlaytest()
+    fun evenARatedPlaytestCannotStartANewRematch() = withHosted {
+        val game = ratedPlaytest()
 
         val response =
             post("/api/games/${game.id}/playtest/rematch", "alice", emptyMap<String, String>())
 
         assertThat(response.status).isEqualTo(HttpStatusCode.Conflict)
+        assertThat(json.readTree(response.bodyAsText())["code"].asText())
+            .isEqualTo("PLAYTEST_UNAVAILABLE")
         assertThat(store.ids()).containsExactly(game.id)
     }
 
@@ -588,24 +526,21 @@ class HostedApplicationTest(private val postgres: Boolean) {
     }
 
     @Test
-    fun retryingARematchReturnsOneFreshGameWithTheOtherVersion() = withHosted {
+    fun aLostRematchResponseCanStillBeRecoveredForAnExistingSuccessor() = withHosted {
         val game = ratedPlaytest()
-        val path = "/api/games/${game.id}/playtest/rematch"
-        val first = post(path, "alice", emptyMap<String, String>())
+        val next = legacyPlaytest(PlaytestVersion.INCUMBENT, rematchOf = UUID.fromString(game.id))
+        val study = checkNotNull(game.playtest) { "The source game must be a playtest." }
+        store.update(game.id) {
+            it.copy(playtest = study.copy(nextGameId = UUID.fromString(next.id)))
+        }
 
-        val retry = post(path, "alice", emptyMap<String, String>())
-        val next = store.read(json.readTree(retry.bodyAsText()).field("gameId").string())
+        val retry =
+            post("/api/games/${game.id}/playtest/rematch", "alice", emptyMap<String, String>())
 
         assertThat(retry.status).isEqualTo(HttpStatusCode.OK)
-        assertThat(retry.bodyAsText()).isEqualTo(first.bodyAsText())
+        assertThat(json.readTree(retry.bodyAsText()).field("gameId").string()).isEqualTo(next.id)
         assertThat(store.ids()).containsExactly(game.id, next.id)
-        assertThat(next.memberships).isEqualTo(game.memberships)
-        assertThat(next.status).isEqualTo(GameStatus.ACTIVE)
-        assertThat(next.playtest?.rematchOf).isEqualTo(UUID.fromString(game.id))
-        assertThat(next.playtest?.version).isEqualTo(game.playtest?.version?.opposite())
-        assertThat(next.playtest?.response).isNull()
-        assertThat(next.bots.values.map(AutomatedPlayer::policyVersion))
-            .containsNoneIn(game.bots.values.map(AutomatedPlayer::policyVersion))
+        assertThat(store.read(next.id)).isEqualTo(next)
     }
 
     @Test
@@ -1592,7 +1527,7 @@ class HostedApplicationTest(private val postgres: Boolean) {
 
     @Test
     fun playtestReportsRequireAdministratorAccess() = withHosted {
-        automatedGame(playtest = true)
+        legacyPlaytest()
 
         val result = get("/api/admin/playtests", "alice")
 
@@ -1601,9 +1536,9 @@ class HostedApplicationTest(private val postgres: Boolean) {
 
     @Test
     fun studyExportIncludesOnlyConsentingGamesWithoutPrivateSeatData() = withHosted {
-        automatedGame(playtest = false)
+        automatedGame()
         val owner = GameAccess.Account(AccountId("alice"))
-        service.withdrawPlaytest(automatedGame(playtest = true).gameId, owner)
+        service.withdrawPlaytest(legacyPlaytest().id, owner)
         val stored = ratedPlaytest()
 
         val page = json.readTree(get("/api/admin/playtests?limit=1", "admin").bodyAsText())
@@ -1622,35 +1557,41 @@ class HostedApplicationTest(private val postgres: Boolean) {
     }
 
     @Test
-    fun workerTimingsAreCountedOnceEvenWhenAnAcceptedCommandIsRetried() = withHosted {
-        val id = automatedGame(playtest = true).gameId
-        val owner = GameAccess.Account(AccountId("alice"))
-        val runner = UUID.randomUUID().toString()
-        val claimed = BotAutomation.control(service, id, owner, "claim", runner, null)
-        val job = claimed.observations.single()
-        val operation = UUID.randomUUID().toString()
-        repeat(2) {
-            BotAutomation.submit(
-                service,
-                id,
-                owner,
-                runner,
-                claimed.epoch,
-                claimed.revision,
-                job.submissionVersion,
-                job.seat,
-                job.decisionId,
-                "bid-capital 4",
-                operation,
-                thinkMillis = 31,
-            )
+    fun legacyOpponentsContinueWithSavedControllersWithoutCollectingMoreTimings() = withHosted {
+        for (version in PlaytestVersion.entries) {
+            val game = legacyPlaytest(version)
+            val owner = GameAccess.Account(AccountId("alice"))
+            val runner = UUID.randomUUID().toString()
+            val claimed = BotAutomation.control(service, game.id, owner, "claim", runner, null)
+            val job = claimed.observations.single()
+
+            val accepted =
+                post(
+                    "/api/games/${game.id}/bots/commands",
+                    "alice",
+                    mapOf(
+                        "expectedRevision" to claimed.revision,
+                        "expectedSubmissionVersion" to job.submissionVersion,
+                        "runnerId" to runner,
+                        "epoch" to claimed.epoch,
+                        "operationId" to UUID.randomUUID().toString(),
+                        "seat" to job.seat.value,
+                        "decisionId" to job.decisionId,
+                        "command" to "bid-capital 4",
+                        "thinkMillis" to 47,
+                    ),
+                )
+
+            assertThat(accepted.status).isEqualTo(HttpStatusCode.OK)
+            assertThat(job.policyVersion).isEqualTo(QUALIFIED_OPENING_AND_PATRONAGE_VERSION)
+            val saved = GameDocuments.read(game.id, store.document(game.id))
+            assertThat(saved.pendingBids[job.seat]).isEqualTo(4)
+            assertThat(saved.bots).isEqualTo(game.bots)
+            assertThat(saved.playtest).isEqualTo(game.playtest)
+            val report = saved.playtestReport()
+            assertThat(report?.timedDecisions).isEqualTo(1)
+            assertThat(report?.totalThinkMillis).isEqualTo(31L)
         }
-
-        val report = store.read(id).playtestReport()
-
-        assertThat(job.policyVersion).isEqualTo("aor-hard-2026-12-02-1")
-        assertThat(report?.timedDecisions).isEqualTo(1)
-        assertThat(report?.totalThinkMillis).isEqualTo(31L)
     }
 
     @Test
@@ -1978,7 +1919,7 @@ private class HostedFixture(postgres: Boolean) : AutoCloseable {
             UndoPolicy.REGULAR_TURN,
         )
 
-    fun automatedGame(playtest: Boolean): CreatedGame =
+    fun automatedGame(): CreatedGame =
         service.createRegistered(
             players = listOf(hosted.account(AccountIdentity(AccountId("alice"), true))),
             creator = AccountId("alice"),
@@ -1989,11 +1930,36 @@ private class HostedFixture(postgres: Boolean) : AutoCloseable {
                     AutomatedPlayerRequest("Automated 1"),
                     AutomatedPlayerRequest("Automated 2"),
                 ),
-            playtest = playtest,
         )
 
+    /** Seed a pre-retirement three-player document and reload it through the durable store. */
+    fun legacyPlaytest(
+        version: PlaytestVersion = PlaytestVersion.IMPROVED,
+        rematchOf: UUID? = null,
+    ): StoredGame {
+        val id = automatedGame().gameId
+        val root = json.readTree(store.document(id)) as ObjectNode
+        val policy =
+            when (version) {
+                PlaytestVersion.IMPROVED -> PURCHASE_VERSION
+                PlaytestVersion.INCUMBENT -> QUALIFIED_OPENING_AND_PATRONAGE_VERSION
+            }
+        for ((_, bot) in root["bots"].properties()) {
+            (bot as ObjectNode).put("policyVersion", policy)
+        }
+        root
+            .putObject("playtest")
+            .put("version", version.name)
+            .put("nextGameId", UUID.randomUUID().toString())
+            .put("rematchOf", rematchOf?.toString())
+            .put("decisions", 1)
+            .put("thinkMillis", 31)
+        replaceDocument(id, root)
+        return store.read(id)
+    }
+
     fun abandonedPlaytest(): StoredGame {
-        val game = store.read(automatedGame(playtest = true).gameId)
+        val game = legacyPlaytest()
         service.abandonment(
             game.id,
             GameAccess.Account(AccountId("alice")),
@@ -2007,13 +1973,13 @@ private class HostedFixture(postgres: Boolean) : AutoCloseable {
 
     fun ratedPlaytest(): StoredGame {
         val game = abandonedPlaytest()
-        service.answerPlaytest(game.id, GameAccess.Account(AccountId("alice")), rating(game))
-        return store.read(game.id)
+        val study = checkNotNull(game.playtest) { "The abandoned game must be a playtest." }
+        return store.update(game.id) { it.copy(playtest = study.copy(response = rating(game))) }
     }
 
     /** Persists a game supported before online creation stopped offering automated seats. */
     fun existingAutomatedGame(): CreatedGame {
-        val created = automatedGame(playtest = false)
+        val created = automatedGame()
         val root = json.readTree(store.document(created.gameId)) as ObjectNode
         for ((_, bot) in root["bots"].properties()) {
             (bot as ObjectNode).put("difficulty", "NORMAL").put("policyVersion", BOT_POLICY_VERSION)

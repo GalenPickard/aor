@@ -3,13 +3,10 @@ package dev.aragos.aor
 import com.fasterxml.jackson.databind.JsonNode
 import dev.aragos.aor.ai.PURCHASE_VERSION
 import java.util.UUID
-import kotlin.random.Random
 
 enum class PlaytestVersion {
     INCUMBENT,
-    IMPROVED;
-
-    fun opposite(): PlaytestVersion = if (this == INCUMBENT) IMPROVED else INCUMBENT
+    IMPROVED,
 }
 
 /** An acknowledged skip has neither rating nor comment. Difficulty runs from 1 (very easy) to 5. */
@@ -36,12 +33,12 @@ data class PlaytestResponse(
 }
 
 /**
- * Private study metadata outside replay. Reserve one successor ID for retry-safe rematches. Times
- * are Unix milliseconds except for the sum of client-reported worker durations.
+ * Saved metadata for the retired purchase study. The successor ID allows rematch retries. Times are
+ * Unix milliseconds except for the sum of client-reported worker durations.
  */
 data class Playtest(
     val version: PlaytestVersion,
-    val nextGameId: UUID = UUID.randomUUID(),
+    val nextGameId: UUID,
     val rematchOf: UUID? = null,
     val response: PlaytestResponse? = null,
     val decisions: Int = 0,
@@ -54,10 +51,6 @@ data class Playtest(
         }
         require(finishedAt == null || finishedAt > 0) { "Expected a positive finish time." }
     }
-
-    fun timed(millis: Int?): Playtest =
-        if (millis == null) this
-        else copy(decisions = decisions + 1, thinkMillis = thinkMillis + millis)
 
     internal fun validate(game: StoredGame) {
         require(
@@ -79,22 +72,6 @@ data class Playtest(
     }
 
     companion object {
-        internal fun enroll(
-            humans: Int,
-            count: Int,
-            rules: RuleOptions,
-            previous: PlaytestVersion?,
-            rematchOf: UUID? = null,
-        ): Playtest {
-            if (humans != 1 || !PurchaseQualification.includes(count, rules)) {
-                throw ServiceFailure(422, "PLAYTEST_UNAVAILABLE")
-            }
-            return Playtest(
-                previous?.opposite() ?: PlaytestVersion.entries.random(Random.Default),
-                rematchOf = rematchOf,
-            )
-        }
-
         internal fun read(node: JsonNode): Playtest =
             Playtest(
                 version = PlaytestVersion.valueOf(node.field("version").string()),
@@ -113,41 +90,32 @@ data class Playtest(
 
 data class PlaytestView(val version: PlaytestVersion?)
 
-internal fun StoredGame.playtestView(viewer: PlayerId?): PlaytestView? =
-    playtest
-        ?.takeIf { viewer == header.creatorId }
-        ?.let { study ->
-            PlaytestView(study.version.takeIf { study.response != null })
-        }
+internal fun StoredGame.playtestView(viewer: PlayerId?): PlaytestView? {
+    if (viewer != header.creatorId || playtest == null) return null
+    return PlaytestView(playtest.version.takeIf { playtestEnded() })
+}
+
+private fun StoredGame.playtestEnded(): Boolean =
+    status == GameStatus.ABANDONED ||
+        (status == GameStatus.ACTIVE && state().stage == Stage.FINISHED)
 
 internal fun StoredGame.completedPlaytest(): Playtest {
-    if (
-        status != GameStatus.ABANDONED &&
-            (status != GameStatus.ACTIVE || state().stage != Stage.FINISHED)
-    ) {
-        throw ServiceFailure(409, "PLAYTEST_UNAVAILABLE")
-    }
+    if (!playtestEnded()) throw ServiceFailure(409, "PLAYTEST_UNAVAILABLE")
     return playtest ?: throw ServiceFailure(409, "PLAYTEST_UNAVAILABLE")
 }
 
-internal fun GameService.answerPlaytest(
+/** A retry can acknowledge a stored response, but the study no longer accepts new answers. */
+internal fun GameService.recoverPlaytestResponse(
     id: String,
     access: GameAccess,
     response: PlaytestResponse,
 ): PlaytestView {
-    val saved =
-        store.update(id) { game ->
-            authenticate(game, access)
-            if (response.revision != game.revision) throw ServiceFailure(409, "STALE_REVISION")
-            val study = game.completedPlaytest()
-            if (study.response != null && study.response != response) {
-                throw ServiceFailure(409, "PLAYTEST_UNAVAILABLE")
-            }
-            game.copy(playtest = study.copy(response = response))
-        }
-    return checkNotNull(saved.playtestView(saved.header.creatorId)) {
-        "A saved response must reveal the version to its owner."
-    }
+    val game = store.read(id)
+    authenticate(game, access)
+    if (response.revision != game.revision) throw ServiceFailure(409, "STALE_REVISION")
+    val study = game.completedPlaytest()
+    if (study.response != response) throw ServiceFailure(409, "PLAYTEST_UNAVAILABLE")
+    return PlaytestView(study.version)
 }
 
 internal fun GameService.withdrawPlaytest(id: String, access: GameAccess) {

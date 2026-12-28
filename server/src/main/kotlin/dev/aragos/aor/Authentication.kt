@@ -83,6 +83,8 @@ data class PublicApplicationConfig(
     val firebase: Map<String, String>?,
     val pollIntervalMs: Int,
     val automataVersion: String = StrategyQualification.latestVersion,
+    val automataVersionsByPlayerCount: Map<Int, String> =
+        StrategyQualification.versionsByPlayerCount,
 )
 
 /** Application authorization uses verified UIDs; player-facing names never grant access. */
@@ -151,7 +153,6 @@ class HostedServices(
         name: GameName = GameName.DEFAULT,
         bots: List<AutomatedPlayerRequest> = emptyList(),
         pauseAfterPhase: Boolean = false,
-        playtest: Boolean = false,
     ): CreatedGame {
         val creator = account(identity)
         if (!mayCreate(creator)) throw ServiceFailure(403, "GAME_CREATION_FORBIDDEN")
@@ -169,7 +170,6 @@ class HostedServices(
             name,
             bots,
             pauseAfterPhase,
-            playtest,
         )
     }
 }
