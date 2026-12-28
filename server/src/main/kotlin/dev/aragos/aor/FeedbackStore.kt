@@ -3,7 +3,31 @@ package dev.aragos.aor
 import com.fasterxml.jackson.databind.JsonNode
 import java.util.UUID
 
-/** Player-visible labels at report time. [createdAt] is server UTC epoch milliseconds. */
+/**
+ * [difficulty] runs from 1 (very easy) to 5 (very hard). [playerCount] includes human seats.
+ * [policyVersions] records the distinct controllers assigned to this game at submission.
+ */
+data class AutomataFeedback(
+    val difficulty: Int,
+    val playerCount: Int,
+    val policyVersions: List<String>,
+) {
+    init {
+        require(difficulty in 1..5) { "Rate the automated opponents from 1 to 5." }
+        require(policyVersions.isNotEmpty()) { "A rating requires an automated opponent." }
+    }
+
+    companion object {
+        internal fun decode(node: JsonNode): AutomataFeedback =
+            AutomataFeedback(
+                difficulty = node.field("difficulty").integer(),
+                playerCount = node.field("playerCount").integer(),
+                policyVersions = node.field("policyVersions").array().map(JsonNode::string),
+            )
+    }
+}
+
+/** Private inbox summary at report time. [createdAt] is server UTC epoch milliseconds. */
 data class FeedbackSummary(
     val id: UUID,
     val gameId: String,
@@ -18,6 +42,7 @@ data class FeedbackSummary(
     val capital: String? = null,
     val turnNumber: Int? = null,
     val reviewed: Boolean = false,
+    val automata: AutomataFeedback? = null,
 ) {
     companion object {
         internal fun decode(node: JsonNode, reviewed: Boolean): FeedbackSummary =
@@ -35,6 +60,8 @@ data class FeedbackSummary(
                 capital = node["capital"]?.takeUnless(JsonNode::isNull)?.string(),
                 turnNumber = node["turnNumber"]?.takeUnless(JsonNode::isNull)?.integer(),
                 reviewed = reviewed,
+                automata =
+                    node["automata"]?.takeUnless(JsonNode::isNull)?.let(AutomataFeedback::decode),
             )
     }
 }
@@ -61,6 +88,7 @@ data class FeedbackReport(
                 summary.playerId != other.playerId ||
                 summary.revision != other.revision ||
                 summary.message != other.message ||
+                summary.automata?.difficulty != other.automata?.difficulty ||
                 !image.contentEquals(incoming.image)
         ) {
             throw ServiceFailure(409, "FEEDBACK_ID_CONFLICT")

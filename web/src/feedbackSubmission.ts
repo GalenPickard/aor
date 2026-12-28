@@ -1,9 +1,14 @@
 import {request} from './api';
 
+export const difficultyRatings = [1, 2, 3, 4, 5] as const;
+export type DifficultyRating = typeof difficultyRatings[number];
+
 export interface FeedbackSubmission {
     operationId: string;
     revision: number;
     message: string;
+    /** Perceived difficulty from very easy to very hard, independent of the saved bot policy. */
+    automataDifficulty?: DifficultyRating;
     /** Base64 PNG containing only the selected pixels. */
     imagePng?: string;
 }

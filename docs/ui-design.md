@@ -61,6 +61,10 @@ Paths are relative to [web/src](../web/src/).
   while capturing the table and selecting an area. Players can drag to select an
   image, or move the selection with arrow keys and resize it with Shift and arrow keys. Preview,
   replace or remove the crop before sending. [Player feedback](design.md#player-feedback) owns the log contract.
+- At a table with automated opponents, the feedback form offers a difficulty rating and accepts
+  a rating alone, a message alone or both. After completion or abandonment, **Automata feedback**
+  opens the same form from the header and results. Escape preserves a rating and its comment
+  while the player inspects the table. **Cancel** discards the draft.
 - In the top bar, the game name opens Game options and the player name opens Personal options.
   The latter includes Sign out for signed-in accounts or the private link for local seats.
   Menus open below the header, scroll independently and preserve drafts. Reselecting the name,

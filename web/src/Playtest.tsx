@@ -48,19 +48,26 @@ export function PlaytestOptions({withdraw, version}: {
     </section>;
 }
 
-export function GameResults({snapshot, withdraw}: {snapshot: Snapshot; withdraw?: WithdrawPlaytest}) {
+export function GameResults({snapshot, withdraw, onFeedback}: {
+    snapshot: Snapshot; withdraw?: WithdrawPlaytest; onFeedback?: () => void;
+}) {
     const [open, setOpen] = useState(true);
     const finished = snapshot.game.stage === 'FINISHED';
     const title = t(finished ? 'game.finalScores' : 'playtest.title');
     const close = () => setOpen(false);
+    const showResults = finished || !!withdraw;
+    const feedback = onFeedback && <button type="button" className="secondary automata-feedback" aria-haspopup="dialog"
+        onClick={() => {close(); onFeedback();}}>{t('feedback.automata')}</button>;
     return <>
         <div className="result-controls" data-html2canvas-ignore={finished ? undefined : true}>
-            <button type="button" className="secondary final-scores-toggle" aria-haspopup="dialog"
-                onClick={() => setOpen(true)}>{title}</button>
+            {showResults && <button type="button" className="secondary final-scores-toggle" aria-haspopup="dialog"
+                onClick={() => setOpen(true)}>{title}</button>}
+            {feedback}
         </div>
-        {open && <CardInspectionDialog label={title} close={close} className="final-scores-dialog">
+        {showResults && open && <CardInspectionDialog label={title} close={close} className="final-scores-dialog">
             <button type="button" className="close-detail" aria-label={t('table.close')} onClick={close}>×</button>
             {finished ? <FinalScores snapshot={snapshot}/> : <h2 data-html2canvas-ignore>{title}</h2>}
+            {feedback}
             {withdraw && <PlaytestOptions withdraw={withdraw} version={snapshot.playtest?.version}/>}
         </CardInspectionDialog>}
     </>;

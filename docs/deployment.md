@@ -175,6 +175,8 @@ In the hosted lobby, **Feedback** shows how many reports are waiting across all 
 The inbox opens directly at `/play?feedback=1` after sign-in. **Download ZIP** exports one
 report with `report.md`, `game-log.json` and, when attached, `selected-area.png`. **Mark reviewed**
 removes the report from the waiting count and keeps it available to download.
+For automata ratings, the inbox and `report.md` include perceived difficulty, player count
+and the controller versions saved in the game. These reports use the regular feedback queue.
 
 To enable email, configure the Resend sending key, sender, recipient and public origin above and
 restart the server. Resend must authorize the sender. The first report in an empty waiting queue

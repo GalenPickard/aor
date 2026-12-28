@@ -6,6 +6,8 @@ export const hostedMessages: Record<string, string> = {
     "feedback.admin.signIn": "Sign in to review player feedback",
     "feedback.admin.denied": "Sign in with an administrator account to review feedback.",
     "feedback.admin.inbox": "Player feedback",
+    "feedback.admin.difficulty": "Automata difficulty · {label} ({difficulty}/5)",
+    "feedback.admin.players": "{count} players",
     "feedback.admin.message": "Player message",
     "feedback.admin.attachment": "Attached image",
     "feedback.admin.screenshot": "Screen area selected by the player",

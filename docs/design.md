@@ -72,11 +72,17 @@ game logs and feedback omit them. Full storage backups and checkpoint archives i
 
 ## Player feedback
 
-A human seat can submit feedback independently of its turn. A report carries the game revision
-the player was viewing, their message, their seat-visible history and an optional PNG crop.
-The server resolves seat identity and builds the log from recorded game history. Reports belong
-to the administrator inbox and remain available after subsequent moves, history edits and game purges.
-Submitting and reviewing feedback leave the game revision and pending player actions intact.
+A human seat can submit feedback independently of its turn. A report includes the revision
+at opening, the player's seat-visible history and an optional PNG crop. The server resolves
+seat identity and builds the log from recorded game history. Reports belong to the administrator
+inbox and remain available after subsequent moves, history edits and game purges. Submitting
+and reviewing feedback leave the game revision and pending player actions intact.
+
+At tables with automated opponents, any human player can include a difficulty rating from
+1 (very easy) to 5 (very hard). A rating makes the message optional. The server includes the
+total player count and distinct saved controller versions with the rating, even for older
+games. Retrying the same report ID with a changed rating is a conflict. Feedback remains
+separate from the retired purchase comparison and never affects controller selection.
 
 The inbox counts unreviewed reports across administrators. Reading or downloading a report
 preserves its review status. The transition from zero waiting reports to one records a pending
@@ -316,8 +322,9 @@ enroll fails with `PLAYTEST_UNAVAILABLE`.
 
 Games from the purchase comparison keep their saved controllers. During play the interface
 hides the assignment. After completion or abandonment only the participant sees it in results.
-No new ratings, worker timings or comparison rematches are accepted. Older clients can retry
-an existing response or recover an already created rematch after a lost reply.
+The comparison no longer accepts surveys, worker timings or rematches. Older clients can
+retry an existing response or recover an already created rematch after a lost reply.
+Players can still send [automata feedback](#player-feedback) to administrators.
 
 Study metadata lives outside replay. Responses stay out of player views, logs and feedback
 attachments. Withdrawal clears current study metadata without changing controllers or history.

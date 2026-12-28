@@ -16,6 +16,7 @@ interface FeedbackSummary {
     id: string; gameName: string; playerName: string; capital: string | null;
     turnNumber: number | null; stage: string; revision: number; createdAt: number;
     message: string; hasImage: boolean; reviewed: boolean;
+    automata?: {difficulty: number; playerCount: number; policyVersions: string[]} | null;
 }
 interface FeedbackPage {waitingCount: number; reports: FeedbackSummary[]; nextCursor: string | null}
 interface FeedbackDetail {
@@ -54,6 +55,10 @@ export function FeedbackInboxLink() {
 
 function ReportIdentity({report}: {report: FeedbackSummary}) {
     return <>{report.playerName}{report.capital && <> · <CapitalLabel capital={report.capital}>{provinceName(report.capital)}</CapitalLabel></>}</>;
+}
+
+function difficultyLabel(difficulty: number) {
+    return t('feedback.admin.difficulty', {difficulty, label: t(`feedback.rating.${difficulty}`)});
 }
 
 function ReportDetail({report, reviewed, onError}: {
@@ -112,7 +117,11 @@ function ReportDetail({report, reviewed, onError}: {
                 : <button className="secondary" type="button" disabled={operation !== null}
                     onClick={() => {void act('review');}}>{t('feedback.admin.mark')}</button>}</div>
         {error && <p className="error" role="alert">{error}</p>}
-        <h3>{t('feedback.admin.message')}</h3><p className="feedback-message">{report.message}</p>
+        {report.automata && <section className="feedback-automata">
+            <h3>{difficultyLabel(report.automata.difficulty)}</h3>
+            <p>{t('feedback.admin.players', {count: report.automata.playerCount})} · {report.automata.policyVersions.join(', ')}</p>
+        </section>}
+        {report.message && <><h3>{t('feedback.admin.message')}</h3><p className="feedback-message">{report.message}</p></>}
         {!detail && (error ? <button type="button" className="secondary" onClick={() => setRetry(n => n + 1)}>{t('hosted.retry')}</button>
             : <p role="status">{t('hosted.loading')}</p>)}
         {detail?.imagePng && <><h3>{t('feedback.admin.attachment')}</h3>
@@ -183,7 +192,8 @@ export function FeedbackInbox() {
                 aria-current={selected?.id === report.id ? 'true' : undefined}
                 onClick={() => {setSelectedId(report.id); setNotice('');}}>
                 <strong><ReportIdentity report={report}/></strong>
-                <span className="feedback-excerpt">{report.message}</span>
+                {report.automata && <span>{difficultyLabel(report.automata.difficulty)}</span>}
+                {report.message && <span className="feedback-excerpt">{report.message}</span>}
                 <small>{new Date(report.createdAt).toLocaleDateString()} · {t(report.reviewed ? 'feedback.admin.reviewed' : 'feedback.admin.waiting')}</small>
             </button>)}
             {(cursor || nextCursor) && <div className="feedback-pages">

@@ -87,6 +87,11 @@ internal fun feedbackArchive(report: FeedbackReport): ByteArray {
         appendLine()
         appendLine("Game: ${summary.gameName} (${summary.gameId})")
         appendLine("Player: ${summary.playerName} (${summary.playerId})")
+        summary.automata?.let { rating ->
+            appendLine("Automata difficulty: ${rating.difficulty}/5")
+            appendLine("Players: ${rating.playerCount}")
+            appendLine("Controller versions: ${rating.policyVersions.joinToString()}")
+        }
         summary.capital?.let { appendLine("Capital: $it") }
         summary.turnNumber?.let { appendLine("Turn: $it") }
         appendLine("Stage: ${summary.stage}")

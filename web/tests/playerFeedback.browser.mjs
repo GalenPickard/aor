@@ -34,6 +34,7 @@ try {
         }; true`);
     assert(await page.evaluate(`document.querySelector('.feedback-entry').getBoundingClientRect().width >= 44`));
     await click('.feedback-entry');
+    assert.equal(await page.evaluate(`document.querySelector('.automata-rating')`), null, 'Human-only games have no automata rating');
     await page.fill('#feedback-message', 'Please clarify the token preview.');
     const hiddenForCapture = await page.call(async () => {
         const panel = document.querySelector('.feedback-dialog');

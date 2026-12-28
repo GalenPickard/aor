@@ -385,7 +385,7 @@ class HostedApplicationTest(private val postgres: Boolean) {
     }
 
     @Test
-    fun aCompletedPlaytestCannotCollectNewFeedback() = withHosted {
+    fun aCompletedPlaytestCannotCollectNewSurveyResponses() = withHosted {
         val game = abandonedPlaytest()
 
         val response = post("/api/games/${game.id}/playtest", "alice", rating(game))
@@ -1698,6 +1698,132 @@ class HostedApplicationTest(private val postgres: Boolean) {
     }
 
     @Test
+    fun aHumanWhoDidNotCreateTheGameCanRateTheAutomataWithoutCommenting() = withHosted {
+        val created =
+            hosted.create(
+                AccountIdentity(AccountId("alice"), true),
+                listOf("alice", "bob"),
+                RuleOptions(),
+                UndoPolicy.REGULAR_TURN,
+                bots = listOf(AutomatedPlayerRequest("East"), AutomatedPlayerRequest("West")),
+            )
+        val request = feedbackRequest(message = "  ") + ("automataDifficulty" to 5)
+
+        val response = post("/api/games/${created.gameId}/feedback", "bob", request)
+
+        val inbox = json.readTree(get("/api/admin/feedback", "admin").bodyAsText())
+        val summary = inbox.field("reports").single()
+        val automata = summary.field("automata")
+        assertThat(response.status).isEqualTo(HttpStatusCode.Created)
+        assertThat(summary.field("playerName").string()).isEqualTo("@bob")
+        assertThat(summary.field("message").string()).isEmpty()
+        assertThat(automata.field("difficulty").integer()).isEqualTo(5)
+        assertThat(automata.field("playerCount").integer()).isEqualTo(4)
+        assertThat(automata.field("policyVersions").map { it.string() })
+            .containsExactly(STRATEGY_VERSION)
+    }
+
+    @Test
+    fun ratingAMaskedOpponentUsesItsSavedControllerWithoutChangingThePlaytest() = withHosted {
+        val game = legacyPlaytest()
+        val id = UUID.randomUUID()
+        val request = feedbackRequest(id, game.revision) + ("automataDifficulty" to 1)
+
+        val response = post("/api/games/${game.id}/feedback", "alice", request)
+
+        val report = json.readTree(get("/api/admin/feedback/$id", "admin").bodyAsText())
+        val automata = report.field("summary").field("automata")
+        assertThat(response.status).isEqualTo(HttpStatusCode.Created)
+        assertThat(automata.properties().map { it.key })
+            .containsExactly("difficulty", "playerCount", "policyVersions")
+        assertThat(automata.field("policyVersions").map { it.string() })
+            .containsExactly(PURCHASE_VERSION)
+        assertThat(report.field("gameLog").toString()).doesNotContain(PURCHASE_VERSION)
+        assertThat(store.read(game.id)).isEqualTo(game)
+    }
+
+    @Test
+    fun automataDownloadKeepsTheNewRatingSeparateFromAnEarlierSurvey() = withHosted {
+        val game = ratedPlaytest()
+        val id = UUID.randomUUID()
+        val request = feedbackRequest(id, game.revision, "Weak bids.") + ("automataDifficulty" to 2)
+        post("/api/games/${game.id}/feedback", "alice", request)
+
+        val response = get("/api/admin/feedback/$id/download", "admin")
+
+        val report = feedbackFiles(response.bodyAsBytes())["report.md"]?.decodeToString()
+        assertThat(report).contains("Automata difficulty: 2/5")
+        assertThat(report).contains("Players: 3")
+        assertThat(report).contains("Controller versions: $PURCHASE_VERSION")
+        assertThat(report).contains("Weak bids.")
+        assertThat(report).doesNotContain(PLAYTEST_COMMENT)
+        assertThat(store.read(game.id)).isEqualTo(game)
+    }
+
+    @Test
+    fun retryingAnAutomataRatingCreatesOneReport() = withHosted {
+        val path = "/api/games/${automatedGame().gameId}/feedback"
+        val request = feedbackRequest() + ("automataDifficulty" to 3)
+        post(path, "alice", request)
+
+        val retry = post(path, "alice", request)
+
+        assertThat(retry.status).isEqualTo(HttpStatusCode.Created)
+        assertThat(store.feedbackStore().waitingCount()).isEqualTo(1)
+    }
+
+    @Test
+    fun aRetryCannotChangeAnAutomataRating() = withHosted {
+        val path = "/api/games/${automatedGame().gameId}/feedback"
+        val request = feedbackRequest() + ("automataDifficulty" to 2)
+        post(path, "alice", request)
+
+        val conflict = post(path, "alice", request + ("automataDifficulty" to 4))
+
+        assertThat(conflict.status).isEqualTo(HttpStatusCode.Conflict)
+        assertThat(json.readTree(conflict.bodyAsText()).field("code").string())
+            .isEqualTo("FEEDBACK_ID_CONFLICT")
+        assertThat(store.feedbackStore().list().single().automata?.difficulty).isEqualTo(2)
+    }
+
+    @Test
+    fun automataRatingsRequireAutomatedOpponents() = withHosted {
+        val request = feedbackRequest() + ("automataDifficulty" to 3)
+
+        val response = post("/api/games/${game().gameId}/feedback", "alice", request)
+
+        assertThat(response.status).isEqualTo(HttpStatusCode.BadRequest)
+        assertThat(json.readTree(response.bodyAsText()).field("code").string())
+            .isEqualTo("INVALID_AUTOMATA_RATING")
+        assertThat(store.feedbackStore().waitingCount()).isEqualTo(0)
+    }
+
+    @Test
+    fun automataRatingsOutsideTheScaleAreRejected() = withHosted {
+        val path = "/api/games/${automatedGame().gameId}/feedback"
+
+        for (rating in listOf(0, 6)) {
+            val response = post(path, "alice", feedbackRequest() + ("automataDifficulty" to rating))
+
+            assertThat(response.status).isEqualTo(HttpStatusCode.BadRequest)
+            assertThat(json.readTree(response.bodyAsText()).field("code").string())
+                .isEqualTo("INVALID_AUTOMATA_RATING")
+        }
+        assertThat(store.feedbackStore().waitingCount()).isEqualTo(0)
+    }
+
+    @Test
+    fun feedbackWithoutARatingStillRequiresAMessage() = withHosted {
+        val path = "/api/games/${automatedGame().gameId}/feedback"
+
+        val response = post(path, "alice", feedbackRequest(message = "  "))
+
+        assertThat(response.status).isEqualTo(HttpStatusCode.BadRequest)
+        assertThat(json.readTree(response.bodyAsText()).field("code").string())
+            .isEqualTo("INVALID_FEEDBACK_MESSAGE")
+    }
+
+    @Test
     fun feedbackContainsTheAuthorsVisibleHistoryAtTheRequestedRevision() = withHosted {
         val game = game().gameId
         val before = json.readTree(get("/api/games/$game", "alice").bodyAsText())
@@ -1757,15 +1883,7 @@ class HostedApplicationTest(private val postgres: Boolean) {
 
         val response = get("/api/admin/feedback/$id/download", "admin")
 
-        val files =
-            ZipInputStream(response.bodyAsBytes().inputStream()).use { zip ->
-                buildMap {
-                    while (true) {
-                        val entry = zip.nextEntry ?: break
-                        put(entry.name, zip.readBytes())
-                    }
-                }
-            }
+        val files = feedbackFiles(response.bodyAsBytes())
         assertThat(response.headers[HttpHeaders.CacheControl]).isEqualTo("no-store")
         assertThat(files.keys).containsExactly("report.md", "game-log.json", "selected-area.png")
         assertThat(files["report.md"]?.decodeToString()).contains("A preview looked wrong.")
@@ -1805,12 +1923,17 @@ class HostedApplicationTest(private val postgres: Boolean) {
         assertThat(count["waitingCount"].asInt()).isEqualTo(0)
     }
 
-    private fun feedbackRequest(id: UUID = UUID.randomUUID(), revision: Int = 2): Map<String, Any> =
-        mapOf(
-            "operationId" to id.toString(),
-            "revision" to revision,
-            "message" to "A preview looked wrong.",
-        )
+    private fun feedbackFiles(archive: ByteArray): Map<String, ByteArray> =
+        ZipInputStream(archive.inputStream()).use { zip ->
+            generateSequence { zip.nextEntry }.associate { it.name to zip.readBytes() }
+        }
+
+    private fun feedbackRequest(
+        id: UUID = UUID.randomUUID(),
+        revision: Int = 2,
+        message: String = "A preview looked wrong.",
+    ): Map<String, Any> =
+        mapOf("operationId" to id.toString(), "revision" to revision, "message" to message)
 
     private fun withHosted(block: suspend HostedFixture.() -> Unit) =
         HostedFixture(postgres).use { fixture ->

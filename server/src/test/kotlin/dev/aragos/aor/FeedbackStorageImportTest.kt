@@ -1,5 +1,6 @@
 package dev.aragos.aor
 
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.google.common.truth.Truth.assertThat
 import java.nio.file.Files
 import kotlin.test.AfterTest
@@ -37,6 +38,20 @@ class FeedbackStorageImportTest {
             assertThat(actual.gameLog).isEqualTo(expected.gameLog)
             assertThat(actual.image).isEqualTo(expected.image)
         }
+    }
+
+    @Test
+    fun importsReportsWrittenBeforeAutomataRatings() {
+        val report = feedbackReportFixture()
+        source.submit(report)
+        val path = directory.resolve("feedback/index.json")
+        val index = json.readTree(Files.readString(path))
+        (index.field("reports").single() as ObjectNode).remove("automata")
+        Files.writeString(path, index.toString())
+
+        importFileStorage(directory, database.database)
+
+        assertThat(target.read(report.summary.id).summary).isEqualTo(report.summary)
     }
 
     @Test

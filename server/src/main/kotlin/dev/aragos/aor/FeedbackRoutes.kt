@@ -37,7 +37,7 @@ internal fun Route.feedbackRoutes(
                     game to player
                 }
             val body = call.body(MAX_FEEDBACK_BODY)
-            body.fieldsOnly("operationId", "revision", "message", "imagePng")
+            body.fieldsOnly("operationId", "revision", "message", "imagePng", "automataDifficulty")
             val id = feedbackId(body.field("operationId").string())
             withContext(Dispatchers.IO) {
                 val report = game.report(id, player, hosted?.accounts, body)
@@ -134,14 +134,31 @@ private fun feedbackId(text: String): UUID {
 private fun ApplicationCall.reportId(): UUID =
     feedbackId(checkNotNull(parameters["feedbackId"]) { "The route requires a feedback ID." })
 
+private fun StoredGame.automataFeedback(difficulty: Int): AutomataFeedback =
+    try {
+        AutomataFeedback(
+            difficulty = difficulty,
+            playerCount = header.players.size,
+            policyVersions = bots.values.map(AutomatedPlayer::policyVersion).distinct().sorted(),
+        )
+    } catch (_: IllegalArgumentException) {
+        throw ServiceFailure(400, "INVALID_AUTOMATA_RATING")
+    }
+
 private fun StoredGame.report(
     id: UUID,
     player: PlayerId,
     accounts: AccountStore?,
     body: JsonNode,
 ): FeedbackReport {
+    val automata =
+        body["automataDifficulty"]?.takeUnless(JsonNode::isNull)?.integer()?.let(::automataFeedback)
     val message = body.field("message").string().trim()
-    if (message.length !in 1..4000 || message.any { it.isISOControl() && it !in "\n\r\t" }) {
+    if (
+        (message.isEmpty() && automata == null) ||
+            message.length > 4000 ||
+            message.any { it.isISOControl() && it !in "\n\r\t" }
+    ) {
         throw ServiceFailure(400, "INVALID_FEEDBACK_MESSAGE")
     }
     val revision = body.field("revision").integer()
@@ -165,6 +182,7 @@ private fun StoredGame.report(
             createdAt = System.currentTimeMillis(),
             message = message,
             hasImage = image != null,
+            automata = automata,
         )
     val log =
         json.valueToTree<JsonNode>(
