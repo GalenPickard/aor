@@ -6,32 +6,48 @@ import {FeedbackCrop} from './FeedbackCrop';
 import {captureTable, cropPng} from './feedbackCapture';
 import {PlayerLabel} from './IdentityLabel';
 import {t} from './messages';
-import type {SendPlayerFeedback} from './feedbackSubmission';
+import {difficultyRatings} from './feedbackSubmission';
+import type {DifficultyRating, SendPlayerFeedback} from './feedbackSubmission';
+import {GameResults} from './Playtest';
+import type {WithdrawPlaytest} from './Playtest';
 import {TableIcon} from './TableIcon';
 import './feedback.css';
 
-export function PlayerFeedback({snapshot, send}: {snapshot: Snapshot; send: SendPlayerFeedback}) {
-    const [opened, setOpened] = useState<Snapshot | null>(null);
+/** Results and the header share a single report tied to the live human seat. */
+export function TableReports({snapshot, send, results, withdraw}: {
+    snapshot: Snapshot; send?: SendPlayerFeedback; results?: Snapshot; withdraw?: WithdrawPlaytest;
+}) {
+    const [draft, setDraft] = useState<{snapshot: Snapshot; visible: boolean} | null>(null);
     const [sent, setSent] = useState(false);
     useEffect(() => {
         if (!sent) return;
         const timer = window.setTimeout(() => setSent(false), 6000);
         return () => window.clearTimeout(timer);
     }, [sent]);
+    function open() {
+        setSent(false);
+        setDraft(current => ({snapshot: current?.snapshot ?? snapshot, visible: true}));
+    }
+    const ended = snapshot.game.stage === 'FINISHED' || snapshot.status === 'ABANDONED';
+    const rate = ended && send && snapshot.automation?.players.length ? open : undefined;
     return <>
-        <button type="button" className="feedback-entry" title={t('feedback.title')}
-            aria-label={t('feedback.title')} aria-haspopup="dialog" onClick={() => {setSent(false); setOpened(snapshot);}}>
+        {(results || rate) && <GameResults snapshot={results ?? snapshot} withdraw={withdraw} onFeedback={rate}/>}
+        {send && !rate && <button type="button" className="feedback-entry" title={t('feedback.title')}
+            aria-label={t('feedback.title')} aria-haspopup="dialog" onClick={open}>
             <TableIcon kind="feedback"/>
-        </button>
-        {opened && <FeedbackForm snapshot={opened} send={send} cancel={() => setOpened(null)}
-            accepted={() => {setOpened(null); setSent(true);}}/>}
+        </button>}
+        {draft && send && <FeedbackForm snapshot={draft.snapshot} visible={draft.visible} send={send}
+            hide={() => setDraft({...draft, visible: false})} cancel={() => setDraft(null)}
+            accepted={() => {setDraft(null); setSent(true);}}/>}
         {sent && <div className="feedback-receipt" role="status">{t('feedback.sent')}</div>}
     </>;
 }
 
-function FeedbackForm({snapshot, send, cancel, accepted}: {
-    snapshot: Snapshot; send: SendPlayerFeedback; cancel: () => void; accepted: () => void;
+function FeedbackForm({snapshot, visible, send, hide, cancel, accepted}: {
+    snapshot: Snapshot; visible: boolean; send: SendPlayerFeedback;
+    hide: () => void; cancel: () => void; accepted: () => void;
 }) {
+    const [difficulty, setDifficulty] = useState<DifficultyRating>();
     const [message, setMessage] = useState('');
     const [image, setImage] = useState<string | null>(null);
     const [capture, setCapture] = useState<HTMLCanvasElement | null>(null);
@@ -47,6 +63,7 @@ function FeedbackForm({snapshot, send, cancel, accepted}: {
         return () => {active.current = false; pending.current?.abort();};
     }, []);
     const locked = sending || uncertain;
+    const ready = !!message.trim() || difficulty !== undefined;
 
     const selecting = capturing || capture !== null;
     const selectButton = useRef<HTMLButtonElement>(null);
@@ -70,13 +87,13 @@ function FeedbackForm({snapshot, send, cancel, accepted}: {
     }
 
     async function submit() {
-        if (!message.trim() || pending.current) return;
+        if (!ready || pending.current) return;
         const controller = new AbortController();
         pending.current = controller;
         setSending(true);
         setError('');
         try {
-            await send({operationId, revision: snapshot.revision, message: message.trim(),
+            await send({operationId, revision: snapshot.revision, message: message.trim(), automataDifficulty: difficulty,
                 ...(image ? {imagePng: image.slice('data:image/png;base64,'.length)} : {})}, controller.signal);
             if (active.current) accepted();
         } catch (failure) {
@@ -95,18 +112,39 @@ function FeedbackForm({snapshot, send, cancel, accepted}: {
         }
     }
 
+    // Escape can dismiss a rating while the player inspects the table. Cancel discards it.
+    if (!visible) return null;
     return <>
         <CardInspectionDialog label={t('feedback.title')}
             className={selecting ? 'feedback-dialog selecting' : 'feedback-dialog'}
-            close={() => {if (!sending && !selecting) cancel();}}>
+            close={() => {
+                if (sending || selecting) return;
+                if (difficulty) hide();
+                else cancel();
+            }}>
             <form onSubmit={event => {event.preventDefault(); void submit();}}>
                 <div className="feedback-body">
                     <h2>{t('feedback.title')}</h2>
                     <p className="feedback-meta">{snapshot.viewerId && <PlayerLabel snapshot={snapshot} id={snapshot.viewerId}/>}
                         {snapshot.game.turnNumber !== null && ` · ${t('game.turn')} ${snapshot.game.turnNumber}`} · {t(`stage.${snapshot.game.stage}`)}</p>
-                    <label htmlFor="feedback-message">{t('feedback.message')}</label>
-                    <textarea id="feedback-message" maxLength={4000} rows={3} required readOnly={locked}
-                        value={message} onChange={event => setMessage(event.target.value)} placeholder={t('feedback.placeholder')}/>
+                    {!!snapshot.automation?.players.length && <fieldset className="automata-rating" disabled={locked}>
+                        <legend>{t('feedback.automata')}</legend>
+                        <p>{t('feedback.difficulty')}</p>
+                        <div className="difficulty-options">
+                            {difficultyRatings.map(value => <label key={value}>
+                                <input type="radio" name="automataDifficulty" value={value}
+                                    checked={difficulty === value} onChange={() => setDifficulty(value)}/>
+                                {t(`feedback.rating.${value}`)}
+                            </label>)}
+                        </div>
+                        {difficulty && <button type="button" className="feedback-link" onClick={() => setDifficulty(undefined)}>
+                            {t('feedback.clearRating')}
+                        </button>}
+                    </fieldset>}
+                    <label htmlFor="feedback-message">{t(difficulty ? 'feedback.comment' : 'feedback.message')}</label>
+                    <textarea id="feedback-message" maxLength={4000} rows={3} required={!difficulty} readOnly={locked}
+                        value={message} onChange={event => setMessage(event.target.value)}
+                        placeholder={t(difficulty ? 'feedback.commentHint' : 'feedback.placeholder')}/>
                     <details className="player-feedback-log"><summary><strong>{t('feedback.log')}</strong><small>{t('feedback.scope')}</small></summary>
                         <pre>{snapshot.history.join('\n') || t('feedback.emptyLog')}</pre></details>
                     <p className="feedback-image-label"><strong>{t('feedback.image')}</strong> <small>{t('feedback.optional')}</small></p>
@@ -120,9 +158,9 @@ function FeedbackForm({snapshot, send, cancel, accepted}: {
                     </div>
                     {error && <p role="alert" className="error">{error}</p>}
                 </div>
-                <footer className="feedback-footer"><p>{t('feedback.disclosure')}</p>
+                <footer className="feedback-footer"><p>{t(difficulty ? 'feedback.automataDisclosure' : 'feedback.disclosure')}</p>
                     <div className="feedback-buttons"><button type="button" className="secondary" disabled={sending} onClick={cancel}>{t('action.cancel')}</button>
-                        <button type="submit" disabled={!message.trim() || capturing || sending}>
+                        <button type="submit" disabled={!ready || capturing || sending}>
                             {t(sending ? 'feedback.sending' : uncertain ? 'feedback.retry' : 'feedback.send')}</button></div>
                 </footer>
             </form>

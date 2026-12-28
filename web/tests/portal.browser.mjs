@@ -180,6 +180,7 @@ async function checkFeedbackInbox(page) {
     await page.wait("document.querySelector('.feedback-inbox-link strong')?.textContent === '1'", 'Shared waiting badge');
     await page.evaluate("document.querySelector('.feedback-inbox-link').click()");
     await page.wait("document.querySelector('.feedback-image') && document.querySelector('.feedback-log pre')?.textContent === 'visible game entry'", 'Attached image and game log');
+    assert.equal(await page.evaluate("document.querySelector('.feedback-automata')"), null);
     await page.evaluate(`window.feedbackDownloads = []; HTMLAnchorElement.prototype.click = function () {
         window.feedbackDownloads.push({name: this.download, url: this.href});
     };`);
@@ -191,6 +192,7 @@ async function checkFeedbackInbox(page) {
     await page.wait("document.querySelector('.feedback-list')?.textContent.includes('No reports are awaiting review') && document.querySelector('.feedback-queue-bar').textContent.includes('0 awaiting review')", 'Shared queue clears only after review');
     await page.evaluate("const select=document.querySelector('.feedback-queue-bar select'); select.value='all'; select.dispatchEvent(new Event('change', {bubbles:true}))");
     await page.wait("document.querySelectorAll('.feedback-row').length === 20 && document.querySelector('.feedback-detail .button-row')?.textContent.includes('Reviewed')", 'Reviewed feedback remains available');
+    await checkAutomataRating(page);
     await page.click('Next page');
     await page.wait("document.querySelector('.feedback-message')?.textContent === 'Milan placement preview 20'", 'Older feedback page');
     await page.screenshot(join(process.env.AOR_BROWSER_ARTIFACTS, 'feedback-inbox-phone.png'), 390, 844, true);
@@ -199,6 +201,22 @@ async function checkFeedbackInbox(page) {
     await page.click('Previous page');
     await page.wait("document.querySelector('.feedback-image')", 'Back to first feedback page');
     await page.screenshot(join(process.env.AOR_BROWSER_ARTIFACTS, 'feedback-inbox-desktop.png'), 1280, 900);
+}
+
+async function checkAutomataRating(page) {
+    const rating = 'Automata difficulty · Very easy (1/5)';
+    assert((await page.evaluate("document.querySelectorAll('.feedback-row')[1].textContent")).includes(rating));
+    await page.evaluate("document.querySelectorAll('.feedback-row')[1].click()");
+    await page.wait("document.querySelector('.feedback-automata') && document.querySelector('.feedback-log')",
+        'Rating without a comment opens with the game log');
+    assert.equal(await page.evaluate("document.querySelector('.feedback-automata h3').textContent"), rating);
+    assert.equal(await page.evaluate("document.querySelector('.feedback-automata p').textContent"),
+        '3 players · aor-hard-2026-12-19-1', 'The report retains the version used in this game');
+    assert.equal(await page.evaluate("document.querySelector('.feedback-message')"), null);
+    await page.screenshot(join(process.env.AOR_BROWSER_ARTIFACTS, 'automata-inbox-desktop.png'), 1280, 900);
+    await page.screenshot(join(process.env.AOR_BROWSER_ARTIFACTS, 'automata-inbox-phone.png'), 390, 844, true);
+    assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), true);
+    await page.send('Emulation.clearDeviceMetricsOverride');
 }
 
 if (process.env.AOR_BROWSER_SUITE === 'portal.browser.mjs') {

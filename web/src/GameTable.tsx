@@ -8,7 +8,7 @@ import {Controls} from './Controls';
 import {TableMenu} from './TableMenu';
 import {Activity, ActionResultNotice} from './Activity';
 import {TableIcon} from './TableIcon';
-import {PlayerFeedback} from './PlayerFeedback';
+import {TableReports} from './PlayerFeedback';
 import {PlayerNotes} from './PlayerNotes';
 import type {RequestNotes} from './PlayerNotes';
 import type {SendPlayerFeedback} from './feedbackSubmission';
@@ -16,7 +16,7 @@ import {PanelEdgeToggle} from './PanelEdgeToggle';
 import {PhaseTimeline} from './PhaseTimeline';
 import {BotControls, BotPause} from './ai/BotControls';
 import type {BotControlState} from './ai/BotControls';
-import {GameResults, PlaytestOptions} from './Playtest';
+import {PlaytestOptions} from './Playtest';
 import type {WithdrawPlaytest} from './Playtest';
 import {AdvanceTiles, PlayerOverview, Markets} from './TablePanels';
 import {Hand} from './Hand';
@@ -316,9 +316,8 @@ export function GameTable({snapshot: liveSnapshot, busy: requestBusy, submit: se
                         </p>
                         <PhaseTimeline stage={eligibleCapitalBid ? 'BIDDING' : liveSnapshot.game.stage} spectator={spectator}/>
                     </div>
-                    {showResults && <GameResults key={`results:${humanSeat}`} snapshot={snapshot} withdraw={withdraw}/>}
-                    {sendFeedback && humanSeat &&
-                        <PlayerFeedback key={humanSeat} snapshot={liveSnapshot} send={sendFeedback}/>}
+                    <TableReports key={humanSeat} snapshot={liveSnapshot} send={humanSeat ? sendFeedback : undefined}
+                        results={showResults ? snapshot : undefined} withdraw={withdraw}/>
                     {account && 'openSignIn' in account && <AccountControls/>}
                 </div>
                 {personalMenu}

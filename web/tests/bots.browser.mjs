@@ -336,6 +336,13 @@ try {
     await waitState(snapshot => snapshot.status === 'ABANDONED', 'creator consent includes separate bot agreements');
     await page.wait(`document.querySelector('.bot-controls').textContent.includes('ended')`, 'terminal automation status');
     assert.equal(await page.evaluate(`document.querySelector('.bot-controls button') === null`), true, 'Closed games expose no automation mutation');
+    await click('#tool-configuration');
+    await page.click('Automata feedback');
+    await page.wait(`document.querySelector('.automata-rating')`, 'abandoned game still accepts feedback');
+    await click('.automata-rating input[value="5"]');
+    await page.click('Send');
+    await page.wait(`document.querySelector('.feedback-receipt')`, 'rating without a comment');
+    assert.equal((await state()).status, 'ABANDONED');
     const strategy = 'aor-hard-2026-12-23-1';
     const tactics = 'aor-hard-2026-12-26-1';
     for (const [count, version] of [[3, tactics], [4, strategy], [5, strategy], [6, tactics]]) {

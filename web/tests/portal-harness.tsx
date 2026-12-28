@@ -36,7 +36,8 @@ const logs = ['2026-12-23', '2026-12-26', '2026-12-27'].map((day, index) => ({
 const feedback = Array.from({length: 21}, (_, index) => ({
     id: 'report-' + index, gameId: games[0].id, gameName: games[0].name,
     playerId: bob.id, playerName: '@bob', capital: 'venice', turnNumber: 1, stage: 'EXPANSION', revision: 10,
-    createdAt: Date.UTC(2026, 0, 1) - index * 60000, message: 'Milan placement preview ' + index,
+    createdAt: Date.UTC(2026, 0, 1) - index * 60000, message: index === 1 ? '' : 'Milan placement preview ' + index,
+    automata: index === 1 ? {difficulty: 1, playerCount: 3, policyVersions: [logs[0].bots.p2.policyVersion]} : undefined,
     hasImage: index === 0, reviewed: index > 0,
 }));
 const feedbackPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
