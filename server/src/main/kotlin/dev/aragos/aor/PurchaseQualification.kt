@@ -10,17 +10,9 @@ internal object PurchaseQualification {
 
     val latestVersion: String = if (enabled) PURCHASE_VERSION else MARKET_BID_VERSION
 
-    /** New-game eligibility, including the operational switch for rolling back assignments. */
-    fun includes(playerCount: Int, rules: RuleOptions): Boolean =
-        enabled && setups.includes(playerCount, rules)
-
-    /** All automated seats share one controller. The incumbent uses the pre-study setup route. */
-    fun controllerVersion(
-        playerCount: Int,
-        rules: RuleOptions,
-        incumbent: Boolean = false,
-    ): String =
-        if (!incumbent && includes(playerCount, rules)) PURCHASE_VERSION
+    /** Fallback when strategy assignments are disabled or the setup is outside their selection. */
+    fun controllerVersion(playerCount: Int, rules: RuleOptions): String =
+        if (enabled && setups.includes(playerCount, rules)) PURCHASE_VERSION
         else MarketBidQualification.controllerVersion(playerCount, rules)
 
     /** Recheck edited rules for an existing purchase seat, independently of new-game routing. */

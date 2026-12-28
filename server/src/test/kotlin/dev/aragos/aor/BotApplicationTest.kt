@@ -16,6 +16,27 @@ import kotlin.test.Test
 
 class BotApplicationTest {
     @Test
+    fun privateLinkCreationRejectsRetiredPlaytestRequests() {
+        val directory = Files.createTempDirectory("aor-retired-study-")
+        try {
+            testApplication {
+                application { module(createGameService(directory, FixedRandom())) }
+                val response =
+                    client.post("/api/games") {
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"players":["Alice"],"bots":[{},{}],"playtest":true}""")
+                    }
+
+                assertThat(response.status).isEqualTo(HttpStatusCode.UnprocessableEntity)
+                assertThat(json.readTree(response.bodyAsText())["code"].asText())
+                    .isEqualTo("PLAYTEST_UNAVAILABLE")
+            }
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun privateLinkCreationReturnsOnlyHumanLinksAndPublicBotConfiguration() {
         val directory = Files.createTempDirectory("aor-bot-api-test-")
         try {

@@ -16,13 +16,6 @@ interface GameStore {
 
     fun read(id: String): StoredGame
 
-    /**
-     * Durable stores serialize playtest creation for [account] until [block] returns. The callback
-     * receives the most recently created assignment, including unfinished games, or null if absent.
-     */
-    fun <T> withPlaytestAssignment(account: AccountId, block: (PlaytestVersion?) -> T): T =
-        block(null)
-
     /** A failed transformation or write must leave the previous value available. */
     fun update(id: String, transform: (StoredGame) -> StoredGame): StoredGame
 }
@@ -43,31 +36,6 @@ interface ManagedGameStore : GameStore {
             .filter { json.readTree(document(it)).path("playtest").isObject }
             .take(limit)
             .toList()
-
-    override fun <T> withPlaytestAssignment(
-        account: AccountId,
-        block: (PlaytestVersion?) -> T,
-    ): T =
-        playtestLocks[Math.floorMod(account.hashCode(), playtestLocks.size)].withLock {
-            block(latestPlaytest(account))
-        }
-
-    private fun latestPlaytest(account: AccountId): PlaytestVersion? =
-        ids()
-            .asReversed() // Break equal creation times by descending game ID, as in PostgreSQL.
-            .asSequence()
-            .mapNotNull { id ->
-                val root = json.readTree(document(id))
-                val version =
-                    root.path("playtest")["version"]?.textValue() ?: return@mapNotNull null
-                if (root["memberships"]?.any { it.textValue() == account.value } != true) {
-                    return@mapNotNull null
-                }
-                root.field("createdAt").longInteger() to version
-            }
-            .maxByOrNull { it.first }
-            ?.second
-            ?.let(PlaytestVersion::valueOf)
 
     /** Armed plans or unreadable metadata, without decoding or replaying unrelated games. */
     fun armedPlanIds(after: String? = null, limit: Int = Int.MAX_VALUE): List<String> =
@@ -110,9 +78,6 @@ interface ManagedGameStore : GameStore {
 
     fun archivedDocument(id: String, name: String): String
 }
-
-// Keep account locks separate from per-game locks acquired while scanning files or creating a game.
-private val playtestLocks = Array(64) { ReentrantLock() }
 
 fun interface GameWriter {
     fun write(path: Path, contents: String)

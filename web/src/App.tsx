@@ -1,7 +1,7 @@
 import {lazy, Suspense, useEffect, useRef, useState} from 'react';
 import type {FormEvent} from 'react';
 import {ApiError, errorCode, request, requestSnapshot} from './api';
-import type {ApplicationConfig, CreatedGame, PlaytestVersion, Snapshot, PlanningQuote} from './api';
+import type {ApplicationConfig, AutomataConfig, CreatedGame, Snapshot, PlanningQuote} from './api';
 import {t} from './messages';
 import {defaultVariants, migrateVariants, validVariants, Variants} from './Variants';
 import {usePersonalTheme} from './preferences';
@@ -11,13 +11,12 @@ import {HelpLink} from './HelpLink';
 import {AppLogo} from './AppLogo';
 import {HomeFooter, PublicIntro} from './PublicHome';
 import {GameTable} from './GameTable';
-import type {WritePlaytest} from './Playtest';
+import type {WithdrawPlaytest} from './Playtest';
 import {sendPlayerFeedback} from './feedbackSubmission';
 import type {PurchaseQuote} from './GameTable';
 import {MapSelectionProvider} from './map/MapSelection';
 import {gameFavicon, setTurnFavicon} from './favicon';
 import {startPolling} from './polling';
-import {PlaytestOptIn, playtestSelection} from './PlaytestOptIn';
 import {AutomatedOpponents} from './AutomatedOpponents';
 import {useBotAutomation} from './ai/useBotAutomation';
 import './app.css';
@@ -29,7 +28,7 @@ function isAccessFailure(code: string) {
     return ['UNAUTHORIZED', 'GAME_MEMBERSHIP_REQUIRED', 'REGISTRATION_REQUIRED', 'EMAIL_NOT_VERIFIED', 'GAME_NOT_FOUND'].includes(code);
 }
 
-function CreateGame({automataVersion}: {automataVersion?: string}) {
+function CreateGame({automata}: {automata: AutomataConfig}) {
     const [name, setName] = useState('');
     const [names, setNames] = useState('Alice\nBob\nCarol');
     const [botCount, setBotCount] = useState(0);
@@ -46,7 +45,6 @@ function CreateGame({automataVersion}: {automataVersion?: string}) {
             setCreated(await request<CreatedGame>('/api/games', undefined, {
                 name: name.trim(), players: humanNames, bots: Array.from({length: botCount}, () => ({})),
                 pauseAfterPhase: botCount > 0 && pauseAfterPhase, options: variants, undoPolicy,
-                ...playtestSelection(event.currentTarget),
             }));
         } catch (failure) { setError(errorCode(failure)); }
         finally { setBusy(false); }
@@ -68,14 +66,13 @@ function CreateGame({automataVersion}: {automataVersion?: string}) {
                 <label htmlFor="names">{t('create.players')}</label>
                 <textarea id="names" rows={6} value={names} onChange={event => setNames(event.target.value)} required/>
                 <AutomatedOpponents count={botCount} onChange={setBotCount}
-                    pauseAfterPhase={pauseAfterPhase} onPauseAfterPhaseChange={setPauseAfterPhase} version={automataVersion} humanCount={humanNames.length} disabled={busy}/>
+                    pauseAfterPhase={pauseAfterPhase} onPauseAfterPhaseChange={setPauseAfterPhase} automata={automata} humanCount={humanNames.length} disabled={busy}/>
                 <p className="muted small">{t('create.threeEpochs')}</p>
                 <details className="creation-settings"><summary>{t('table.configuration')}</summary>
                 <Variants value={variants} onChange={setVariants} disabled={busy}/>
                 <p>{t('history.policy')} <HelpLink topic="history" label="Undo policies"/></p><ChoiceButtons label={t('history.policy')} id="undo-policy" value={undoPolicy} onChange={setUndoPolicy} disabled={busy}
                     choices={['regular-turn', 'competitive', 'friendly-turn', 'linear-game'].map(value => ({value, label: t(`undoPolicy.${value}`)}))}/>
                 {undoPolicy === 'linear-game' && <p className="small">{t('history.linearDescription')}</p>}</details>
-                <PlaytestOptIn humans={humanNames.length} bots={botCount} options={variants} disabled={busy}/>
                 {error && <ErrorMessage code={error}/>}
                 <button disabled={busy || humanNames.length < 1 || humanNames.length + botCount < 3 || humanNames.length + botCount > 6}>{t(busy ? 'status.working' : 'create.submit')}</button>
             </form>}
@@ -216,22 +213,12 @@ function Game({id, token, pollInterval = 1000}: {id: string; token?: string; pol
         }
     }
 
-    const writePlaytest: WritePlaytest = async (signal, action) => {
+    const withdrawPlaytest: WithdrawPlaytest = async signal => {
         if (!snapshot?.playtest) return;
-        const endpoint = `${path}/playtest`;
-        if (action.kind === 'rematch') {
-            const game = await seatRequest(signal, request<CreatedGame>(`${endpoint}/rematch`, token, {}, signal));
-            if (!signal.aborted) window.location.assign(game.links[0].path);
-            return;
-        }
         try {
-            const result = action.kind === 'respond'
-                ? await seatRequest(signal, request<{version: PlaytestVersion}>(endpoint, token,
-                    {revision: snapshot.revision, ...action.answer}, signal))
-                : await seatRequest(signal, request<{withdrawn: true}>(`${endpoint}/withdraw`, token, {}, signal));
+            await seatRequest(signal, request(`${path}/playtest/withdraw`, token, {}, signal));
             if (signal.aborted) return;
-            setSnapshot(current => current?.playtest
-                ? {...current, playtest: 'version' in result ? result : null} : current);
+            setSnapshot(current => current?.playtest ? {...current, playtest: null} : current);
         } finally {
             // Reconcile lost replies on the next poll. A read started before our write is obsolete.
             if (!signal.aborted) {
@@ -243,7 +230,7 @@ function Game({id, token, pollInterval = 1000}: {id: string; token?: string; pol
 
     if (!snapshot) return <main className="landing panel"><h1><AppLogo/></h1>{connectionError ? <ErrorMessage code={connectionError}/> : <p>{t('game.loading')}</p>}
         <a href="/play">{t('game.new')}</a></main>;
-    return <MapSelectionProvider><GameTable writePlaytest={writePlaytest} writeAgreement={operation => mutate('agreements', operation).then(Boolean)}
+    return <MapSelectionProvider><GameTable withdrawPlaytest={withdrawPlaytest} writeAgreement={operation => mutate('agreements', operation).then(Boolean)}
         sendFeedback={(submission, signal) => seatRequest(signal, sendPlayerFeedback(path, token, submission, signal))}
         requestNotes={(signal, update) => seatRequest(signal, request(`${path}/notes`, token, update, signal))}
         botAutomation={automation} writeAbandonment={(operation, requestId) => mutate('abandonment', {operation, requestId}).then(Boolean)} loadRewindTargets={(revision, before) => request(`${path}/rewind-targets?expectedRevision=${revision}${before == null ? '' : `&before=${before}`}`, token)} snapshot={snapshot} busy={busy}
@@ -264,7 +251,7 @@ export function App() {
     const match = /^\/games\/([0-9a-f-]+)\/?$/.exec(window.location.pathname);
     if (!config) return <main className="landing panel"><h1><AppLogo/></h1>{error ? <ErrorMessage code={error}/> : <p>{t('game.loading')}</p>}</main>;
     if (config.authMode === 'firebase') return <Suspense fallback={<main className="landing panel"><p>{t('game.loading')}</p></main>}><HostedApp config={config} game={match ? <Game id={match[1]} pollInterval={config.pollIntervalMs}/> : null}/></Suspense>;
-    if (!match) return <CreateGame automataVersion={config.automataVersion}/>;
+    if (!match) return <CreateGame automata={config}/>;
     const token = new URLSearchParams(window.location.hash.slice(1)).get('token');
     return token ? <Game id={match[1]} token={token}/> : <main className="landing panel"><h1><AppLogo/></h1><p role="alert">{t('game.missingToken')}</p><a href="/play">{t('game.new')}</a></main>;
 }

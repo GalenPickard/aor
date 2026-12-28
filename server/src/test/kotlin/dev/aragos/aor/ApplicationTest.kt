@@ -3,6 +3,8 @@ package dev.aragos.aor
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.google.common.truth.Truth.assertThat
+import dev.aragos.aor.ai.STRATEGY_VERSION
+import dev.aragos.aor.ai.TACTICS_VERSION
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
@@ -113,6 +115,26 @@ class ApplicationTest {
         assertThat(reference["catalog"]["advances"].size()).isEqualTo(26)
         assertThat(reference.has("players")).isFalse()
         assertThat(reference.has("deck")).isFalse()
+    }
+
+    @Test
+    fun setupShowsTheQualifiedControllerAtEachPlayerCount() = withGame {
+        val response = client.get("/api/config")
+        val versions = json.readTree(response.bodyAsText()).field("automataVersionsByPlayerCount")
+
+        assertThat(
+                versions.properties().associate { (count, version) -> count to version.string() }
+            )
+            .containsExactly(
+                "3",
+                TACTICS_VERSION,
+                "4",
+                STRATEGY_VERSION,
+                "5",
+                STRATEGY_VERSION,
+                "6",
+                TACTICS_VERSION,
+            )
     }
 
     @Test

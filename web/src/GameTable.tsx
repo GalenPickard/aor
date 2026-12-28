@@ -17,7 +17,7 @@ import {PhaseTimeline} from './PhaseTimeline';
 import {BotControls, BotPause} from './ai/BotControls';
 import type {BotControlState} from './ai/BotControls';
 import {GameResults, PlaytestOptions} from './Playtest';
-import type {WritePlaytest} from './Playtest';
+import type {WithdrawPlaytest} from './Playtest';
 import {AdvanceTiles, PlayerOverview, Markets} from './TablePanels';
 import {Hand} from './Hand';
 import {CardInspectionDialog} from './CardInspectionDialog';
@@ -52,11 +52,11 @@ export type QuotePurchase = (amount: number) => Promise<PurchaseQuote>;
 const ACTIVITY_PIN_QUERY = '(min-width: 1400px)';
 const MOBILE_QUERY = '(max-width: 700px)';
 
-export function GameTable({snapshot: liveSnapshot, busy: requestBusy, submit: sendCommand, connectionError, actionError, quotePurchase, writePlan, quotePlan, loadRewindTargets, writeAbandonment, writeAgreement, botAutomation, sendFeedback, requestNotes, writePlaytest}: {
+export function GameTable({snapshot: liveSnapshot, busy: requestBusy, submit: sendCommand, connectionError, actionError, quotePurchase, writePlan, quotePlan, loadRewindTargets, writeAbandonment, writeAgreement, botAutomation, sendFeedback, requestNotes, withdrawPlaytest}: {
     snapshot: Snapshot; busy: boolean; submit: (command: string) => Promise<boolean>;
     connectionError: string; actionError: ApiError | null; quotePurchase: QuotePurchase;
     writePlan?: WritePlan; quotePlan?: QuotePlan; loadRewindTargets?: LoadRewindTargets; writeAbandonment?: WriteAbandonment;
-    botAutomation?: BotControlState; writeAgreement?: WriteAgreement; sendFeedback?: SendPlayerFeedback; requestNotes?: RequestNotes; writePlaytest?: WritePlaytest;
+    botAutomation?: BotControlState; writeAgreement?: WriteAgreement; sendFeedback?: SendPlayerFeedback; requestNotes?: RequestNotes; withdrawPlaytest?: WithdrawPlaytest;
 }) {
     const account = useContext(AccountContext);
     const user = account && 'handle' in account ? account : null;
@@ -76,9 +76,9 @@ export function GameTable({snapshot: liveSnapshot, busy: requestBusy, submit: se
     const [mapExpanded, setMapExpanded] = useState(false);
     const [playersExpanded, setPlayersExpanded] = useState(true);
     const finished = snapshot.game.stage === 'FINISHED';
-    const playtest = humanSeat && liveSnapshot.playtest && liveSnapshot.status !== 'CANCELLED'
-        ? writePlaytest : undefined;
-    const showResults = finished || (!!playtest && liveSnapshot.status === 'ABANDONED');
+    const withdraw = humanSeat && liveSnapshot.playtest && liveSnapshot.status !== 'CANCELLED'
+        ? withdrawPlaytest : undefined;
+    const showResults = finished || (!!withdraw && liveSnapshot.status === 'ABANDONED');
     const [sheetCollapsed, setSheetCollapsed] = useState(false);
     const {result, dismiss: dismissResult, submit: resolveCommand} = useActionResult(liveSnapshot, sendCommand);
     const {selected, selectedArea, selectedCard, setSelectedCard, selectedAdvance, setSelectedAdvance,
@@ -280,7 +280,7 @@ export function GameTable({snapshot: liveSnapshot, busy: requestBusy, submit: se
                 </div>}
             {writeAbandonment && <AbandonmentTools snapshot={liveSnapshot} busy={requestBusy} write={writeAbandonment}/>}
             {botAutomation && <BotControls snapshot={liveSnapshot} {...botAutomation}/>}
-            {playtest && !showResults && <PlaytestOptions key={humanSeat} write={playtest}/>}
+            {withdraw && !showResults && <PlaytestOptions key={humanSeat} withdraw={withdraw}/>}
         </div>
     </TableMenu>;
     return <ReferenceCatalogContext.Provider value={snapshot.game.catalog}>
@@ -316,7 +316,7 @@ export function GameTable({snapshot: liveSnapshot, busy: requestBusy, submit: se
                         </p>
                         <PhaseTimeline stage={eligibleCapitalBid ? 'BIDDING' : liveSnapshot.game.stage} spectator={spectator}/>
                     </div>
-                    {showResults && <GameResults key={`results:${humanSeat}`} snapshot={snapshot} write={playtest}/>}
+                    {showResults && <GameResults key={`results:${humanSeat}`} snapshot={snapshot} withdraw={withdraw}/>}
                     {sendFeedback && humanSeat &&
                         <PlayerFeedback key={humanSeat} snapshot={liveSnapshot} send={sendFeedback}/>}
                     {account && 'openSignIn' in account && <AccountControls/>}

@@ -34,7 +34,8 @@ export async function checkHosted(page, web, artifacts) {
             if (path.endsWith('/firebase_auth.js')) body = firebase;
             else if (path === '/api/config') body = JSON.stringify({authMode: 'firebase', firebase: {
                 apiKey: 'browser-test-key', projectId: 'browser-test', authDomain: 'browser-test.firebaseapp.com',
-            }, pollIntervalMs: 1000, automataVersion: "aor-hard-test"});
+            }, pollIntervalMs: 1000, automataVersion: "aor-hard-test",
+                automataVersionsByPlayerCount: {3: "aor-hard-three"}});
             else if (!params.request.headers.Authorization) {
                 const url = new URL(params.request.url);
                 publicRequests.push(url.pathname + url.search);
@@ -290,6 +291,8 @@ export async function checkHosted(page, web, artifacts) {
             assert.equal(await page.evaluate(`document.querySelector('.create-registered form > button').disabled`), true,
                 'Two registered players cannot start an online game');
             await page.click('Add automated opponent');
+            assert.match(await page.evaluate(`document.querySelector('.automated-opponents').textContent`),
+                /Version for 3 players: aor-hard-three/);
             assert.equal(await page.evaluate(`document.querySelector('.create-registered form > button').disabled`), false);
             await page.screenshot(join(artifacts, 'hosted-creation-desktop.png'), 1280, 900);
             await page.screenshot(join(artifacts, 'hosted-creation-phone.png'), 390, 844, true);

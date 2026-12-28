@@ -220,7 +220,7 @@ export type AgreementRequest =
 export type BotAgreementAction = Exclude<AgreementRequest, {operation: 'PREFERENCE'}>;
 export type PlaytestVersion = 'INCUMBENT' | 'IMPROVED';
 export interface Snapshot {
-    /** Only the participant sees enrollment. The version is revealed after responding or skipping. */
+    /** Only the original participant sees this. The version is revealed on completion or abandonment. */
     playtest?: {version?: PlaytestVersion | null} | null;
     agreements?: AgreementsView; agreementVersion?: number; agreementReceipts?: string[];
     statistics?: GameStatisticsPoint[];
@@ -285,7 +285,14 @@ export interface Snapshot {
         capability?: 'NONE' | 'SUFFIX_EDIT' | 'PREFIX_REWIND'; latestTarget?: RewindTarget | null; converted?: boolean};
 }
 export interface CreatedGame {gameId: string; name: string; registered?: boolean; links: {id: string; name: string; path: string}[]}
-export interface ApplicationConfig {authMode: 'local' | 'firebase'; firebase: Record<string, string> | null; pollIntervalMs: number; automataVersion?: string}
+export interface AutomataConfig {
+    automataVersion?: string;
+    /** Qualified versions for new games, keyed by total seats (human and automated). */
+    automataVersionsByPlayerCount?: Record<number, string>;
+}
+export interface ApplicationConfig extends AutomataConfig {
+    authMode: 'local' | 'firebase'; firebase: Record<string, string> | null; pollIntervalMs: number;
+}
 export interface Account {id: string; handle: string; mayCreateGames: boolean; admin: boolean}
 export interface Session {id: string; emailVerified: boolean; account: Account | null}
 export type GameStatus = 'ONGOING' | 'MY_MOVE' | 'FINISHED' | 'CANCELLED' | 'ABANDONED' | 'UNAVAILABLE';

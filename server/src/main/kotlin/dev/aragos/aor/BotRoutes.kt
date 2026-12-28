@@ -84,6 +84,10 @@ internal fun Route.botRoutes(service: GameService, hosted: HostedServices?) {
                 "command",
                 "thinkMillis",
             )
+            // Accept older workers' timing fields without collecting new samples.
+            body["thinkMillis"]?.let {
+                require(it.integer() in 0..60_000) { "Invalid worker time." }
+            }
             val result =
                 withContext(Dispatchers.IO) {
                     BotAutomation.submit(
@@ -102,7 +106,6 @@ internal fun Route.botRoutes(service: GameService, hosted: HostedServices?) {
                                 ?.string(),
                         seat = PlayerId(body.field("seat").string()),
                         decisionId = body.field("decisionId").string(),
-                        thinkMillis = body["thinkMillis"]?.integer(),
                         commandText = body.field("command").string(),
                         operationId = body.field("operationId").string(),
                     )

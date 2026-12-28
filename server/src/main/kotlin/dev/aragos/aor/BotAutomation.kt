@@ -401,11 +401,9 @@ internal object BotAutomation {
         commandText: String,
         operationId: String,
         now: Long = System.currentTimeMillis(),
-        thinkMillis: Int? = null,
     ): BotWork {
         requireUuid(runnerId)
         requireUuid(operationId)
-        require(thinkMillis == null || thinkMillis in 0..60_000) { "Invalid worker time." }
         if (commandText.length !in 1..200 || '\n' in commandText || '\r' in commandText) {
             throw ServiceFailure(400, "INVALID_REQUEST")
         }
@@ -462,7 +460,6 @@ internal object BotAutomation {
                 val savedRunner = requireRunner(next)
                 val saved =
                     next.copy(
-                        playtest = next.playtest?.timed(thinkMillis),
                         submissionVersions =
                             if (privateWrite && next.revision == current.revision) {
                                 next.submissionVersions + (seat to UUID.randomUUID().toString())

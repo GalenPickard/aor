@@ -128,17 +128,13 @@ minutes after engagement/change, then every 30 seconds; unchanged responses do n
 The list checks all owned games regardless of filtering/paging. Keep one read/timer; refresh on visibility,
 resume and reconnect.
 
-## Automata playtesting
+## Earlier automata playtests
 
-Offer **Help improve the automata** only for a solo game whose setup the server confirms.
-Consent is per game. Changing the setup clears the checkbox. Game options lets the participant
-leave the comparison without changing opponents. Keep the version out of the table during play.
-
-After completion or abandonment, **Automata feedback** in the header reopens the survey directly
-from any workspace, including Activity and Notes. Keep the participant’s draft across polling and
-closing and reopening results. Reveal the version after a rating or an explicit skip. **Play the other
-version** opts in to one rematch with the same settings and a fresh deal. Keep survey answers out
-of public views and screen captures. See [Playtest](../web/src/Playtest.tsx).
+New games have no playtest controls. For games in the retired purchase comparison, keep the
+assignment private during play. The participant can choose **Leave playtest** in Game options
+without changing opponents. After completion, show the assignment and withdrawal action in
+**Final scores**. For an abandoned game use **Playtest**. Keep the participant’s section out of
+screen captures and public views. See [Playtest](../web/src/Playtest.tsx).
 
 ## Review sensitive operations
 
