@@ -17,7 +17,7 @@ import type {PurchaseQuote} from './GameTable';
 import {MapSelectionProvider} from './map/MapSelection';
 import {gameFavicon, setTurnFavicon} from './favicon';
 import {startPolling} from './polling';
-import {AutomatedOpponents} from './AutomatedOpponents';
+import {AutomatedOpponents, type BotSetup} from './AutomatedOpponents';
 import {useBotAutomation} from './ai/useBotAutomation';
 import './app.css';
 
@@ -31,7 +31,8 @@ function isAccessFailure(code: string) {
 function CreateGame({automata}: {automata: AutomataConfig}) {
     const [name, setName] = useState('');
     const [names, setNames] = useState('Alice\nBob\nCarol');
-    const [botCount, setBotCount] = useState(0);
+    const [bots, setBots] = useState<BotSetup[]>([]);
+    const botCount = bots.length;
     const [pauseAfterPhase, setPauseAfterPhase] = useState(false);
     const humanNames = names.split('\n').map(value => value.trim()).filter(Boolean);
     const [undoPolicy, setUndoPolicy] = useStoredSetting('undo-policy', 'regular-turn', isUndoPolicy);
@@ -43,7 +44,7 @@ function CreateGame({automata}: {automata: AutomataConfig}) {
         event.preventDefault(); setBusy(true); setError('');
         try {
             setCreated(await request<CreatedGame>('/api/games', undefined, {
-                name: name.trim(), players: humanNames, bots: Array.from({length: botCount}, () => ({})),
+                name: name.trim(), players: humanNames, bots,
                 pauseAfterPhase: botCount > 0 && pauseAfterPhase, options: variants, undoPolicy,
             }));
         } catch (failure) { setError(errorCode(failure)); }
@@ -65,7 +66,7 @@ function CreateGame({automata}: {automata: AutomataConfig}) {
                 <input id="game-name" value={name} onChange={event => setName(event.target.value)} maxLength={80} required disabled={busy}/>
                 <label htmlFor="names">{t('create.players')}</label>
                 <textarea id="names" rows={6} value={names} onChange={event => setNames(event.target.value)} required/>
-                <AutomatedOpponents count={botCount} onChange={setBotCount}
+                <AutomatedOpponents bots={bots} onChange={setBots}
                     pauseAfterPhase={pauseAfterPhase} onPauseAfterPhaseChange={setPauseAfterPhase} automata={automata} humanCount={humanNames.length} disabled={busy}/>
                 <p className="muted small">{t('create.threeEpochs')}</p>
                 <details className="creation-settings"><summary>{t('table.configuration')}</summary>

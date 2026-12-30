@@ -35,7 +35,7 @@ export async function checkHosted(page, web, artifacts) {
             else if (path === '/api/config') body = JSON.stringify({authMode: 'firebase', firebase: {
                 apiKey: 'browser-test-key', projectId: 'browser-test', authDomain: 'browser-test.firebaseapp.com',
             }, pollIntervalMs: 1000, automataVersion: "aor-hard-test",
-                automataVersionsByPlayerCount: {3: "aor-hard-three"}});
+                automataVersionsByPlayerCount: {3: "aor-hard-three"}, expertAutomataVersion: "aor-expert-preview"});
             else if (!params.request.headers.Authorization) {
                 const url = new URL(params.request.url);
                 publicRequests.push(url.pathname + url.search);
@@ -273,7 +273,7 @@ export async function checkHosted(page, web, artifacts) {
             await page.wait(`document.querySelector('.portal-header .account-controls')`, 'Registered player dashboard');
             assert.equal(await page.evaluate(`document.querySelector('.account-controls').textContent.includes('@alice')`), true);
         });
-        await check('Online games allow mixed tables with fixed Hard automated opponents', async () => {
+        await check('Online games can choose an Expert opponent', async () => {
             account = {...registeredAccount, mayCreateGames: true};
             await page.click('Sign in with Google');
             await page.evaluate(`window.firebaseTest.finishPopup()`);
@@ -294,6 +294,8 @@ export async function checkHosted(page, web, artifacts) {
             assert.match(await page.evaluate(`document.querySelector('.automated-opponents').textContent`),
                 /Version for 3 players: aor-hard-three/);
             assert.equal(await page.evaluate(`document.querySelector('.create-registered form > button').disabled`), false);
+            await page.click('Expert');
+            assert.match(await page.evaluate(`document.querySelector('.automated-opponents').textContent`), /aor-expert-preview/);
             await page.screenshot(join(artifacts, 'hosted-creation-desktop.png'), 1280, 900);
             await page.screenshot(join(artifacts, 'hosted-creation-phone.png'), 390, 844, true);
             assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth + 1`), true,
@@ -301,7 +303,7 @@ export async function checkHosted(page, web, artifacts) {
             await page.click('Create game');
             await page.wait(`location.pathname === '/games/${gameId}' && document.readyState === 'complete'`, 'hosted creation navigates to the game');
             assert.deepEqual(creations.at(-1).players, ['google-player', 'player-bob']);
-            assert.deepEqual(creations.at(-1).bots, [{}]);
+            assert.deepEqual(creations.at(-1).bots, [{policy: 'expert'}]);
             assert.equal(creations.at(-1).name, 'Alice, Bob and an automated opponent');
             await page.send('Emulation.clearDeviceMetricsOverride');
         });

@@ -12,11 +12,21 @@ internal fun JsonNode.automatedPlayers(): List<AutomatedPlayerRequest> {
     val requests = this["bots"]?.array().orEmpty()
     if (requests.size > 5) throw ServiceFailure(400, "INVALID_GAME")
     return requests.mapIndexed { index, request ->
-        request.fieldsOnly("name", "difficulty")
+        request.fieldsOnly("name", "difficulty", "policy")
         if (request["difficulty"]?.string()?.let { it != "HARD" } == true) {
             throw ServiceFailure(400, "INVALID_BOT_DIFFICULTY")
         }
-        AutomatedPlayerRequest(name = request["name"]?.string()?.trim() ?: "Automated ${index + 1}")
+        val policy =
+            when (request["policy"]?.string()) {
+                null,
+                "hard" -> BotStrategy.HARD
+                "expert" -> BotStrategy.EXPERT
+                else -> throw ServiceFailure(400, "INVALID_BOT_POLICY")
+            }
+        AutomatedPlayerRequest(
+            name = request["name"]?.string()?.trim() ?: "Automated ${index + 1}",
+            policy = policy,
+        )
     }
 }
 

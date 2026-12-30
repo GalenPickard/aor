@@ -85,6 +85,7 @@ data class PublicApplicationConfig(
     val automataVersion: String = StrategyQualification.latestVersion,
     val automataVersionsByPlayerCount: Map<Int, String> =
         StrategyQualification.versionsByPlayerCount,
+    val expertAutomataVersion: String? = BotStrategy.expertVersion,
 )
 
 /** Application authorization uses verified UIDs; player-facing names never grant access. */

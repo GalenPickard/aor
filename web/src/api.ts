@@ -287,6 +287,7 @@ export interface Snapshot {
 export interface CreatedGame {gameId: string; name: string; registered?: boolean; links: {id: string; name: string; path: string}[]}
 export interface AutomataConfig {
     automataVersion?: string;
+    expertAutomataVersion?: string | null;
     /** Qualified versions for new games, keyed by total seats (human and automated). */
     automataVersionsByPlayerCount?: Record<number, string>;
 }

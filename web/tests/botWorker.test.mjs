@@ -5,6 +5,14 @@ import {test} from 'node:test';
 import {hardCheckpoint} from '../src/ai/hardCheckpoints.ts';
 import {createBotWorkerClient} from '../src/ai/botWorkerClient.ts';
 
+test('Expert uses the December fallback for every supported count', () => {
+    for (const count of [3, 4, 5, 6]) {
+        assert.deepEqual(hardCheckpoint('aor-expert-preview', count), hardCheckpoint('aor-hard-2026-12-23-1', count));
+    }
+    assert.throws(() => hardCheckpoint('aor-expert-preview', 2));
+    assert.throws(() => hardCheckpoint('aor-expert-999', 4));
+});
+
 function fixture(context) {
     const original = globalThis.Worker;
     const workers = [];

@@ -225,7 +225,7 @@ runner. It never annotates an agreement with an execution result.
 
 ## Automated seats
 
-New local and hosted games can include Hard automated seats in their 3–6 seats. Only humans
+New local and hosted games can mix Hard and Expert automated seats at a 3–6 player table. Only humans
 receive memberships or private links. Archives and checkpoints preserve controllers and pending
 decisions. Each new seat records its versioned policy in the game document.
 
@@ -310,11 +310,59 @@ it. At six seats a negative bid spending the entire treasury becomes zero. Both 
 zero tokens. The server combines the adjustments into one response per original choice.
 Agreements still take precedence. Existing games keep their saved assignments.
 
+### Expert decisions
+
+`aor-expert-preview` is an opt-in strategy. [BotDecision.kt](../server/src/main/kotlin/dev/aragos/aor/BotDecision.kt)
+passes [ExpertPolicy](../ai/src/jvmMain/kotlin/dev/aragos/aor/ai/ExpertPolicy.kt) only the
+acting seat’s view, public discards, candidate commands and decision seed. A promised
+play takes priority. Opponents’ private cards, unrevealed bids, the shuffle order and
+the authority’s random stream are outside this interface.
+
+Expert learned five cooperating policies from full games against Hard, earlier bots
+and other seats running the current policy. A sixth model predicts token bids using
+public facts and previous reveals. The JVM runs all six on the CPU.
+
+| Model | Decisions |
+|---|---|
+| `opening` | Which card to return, how much to offer in the capital auction and which available city to take |
+| `forecast` | A probability distribution over each rival’s next expansion token purchase |
+| `economy` | How many tokens to buy, whether to upgrade shipping, which advances to purchase and what to spend on stabilization |
+| `expansion` | Which province to enter or attack, when to draw an extra card and when to stop |
+| `timing` | When to play cards, including the choice of commodity and the option to hold a card |
+| `responses` | Turn position, Renaissance, Cathedral, Windmill, Civil War losses and misery relief |
+
+The economic policy compares the chance of moving ahead of the leader and other rivals
+with what each token budget leaves for purchases. The expansion policy combines public
+ownership and reach with a learned vector for each province. A tactical evaluator prices
+card targets and the effects of a sale on other players. Once the ending is triggered, a
+short search compares purchases, relief and likely final card payments. The market policy
+checks compulsory commodity exposure and Famine risk. It never queries the unseen cards.
+
+[ExpertNetwork](../ai/src/jvmMain/kotlin/dev/aragos/aor/ai/ExpertNetwork.kt)
+checks the size, SHA-256 and finiteness of each model on first use. The six
+[resources](../ai/src/jvmMain/resources/automata/aor-expert-preview/) contain 159,276
+little-endian float32 parameters in 637,104 bytes. Inference state is local to each
+decision. Expert samples the sealed opening bid using the saved seat and decision seed. Its other neural decisions take the highest-scoring legal alternative.
+
+A resolved choice is sent to the worker as a single-candidate observation. The server
+checks the choice against the menu. The usual lease, agreement priority, command
+validation and replay rules still apply. A null policy result delegates to December 26
+Hard at three and six players or December 23 Hard at four and five. This fallback,
+the trained weights and their input encodings belong to the recorded Expert version.
+Future policies need a new version and must keep previous assignments playable.
+The [paired match runner](contributing.md#expert-matches) uses the same server projection.
+
+
 ### New games and the retired purchase playtest
 
-All automated seats in a new game share the latest enabled controller qualified for its
-total player count and rules. With the default switches, every supported three- or six-player
-setup uses December 26 Hard and every four- or five-player setup uses December 23 Hard.
+Each entry in the creation request’s `bots` list can specify `"policy": "expert"`.
+The setup screen offers Expert when `/api/config` advertises its `expertAutomataVersion`.
+An empty entry or `"policy": "hard"` assigns the latest enabled Hard controller for the
+table’s player count and rules. Both strategies store the existing `HARD` difficulty and
+a seat-specific `policyVersion`. No game-document or rules migration is needed.
+
+With the default switches, Hard uses December 26 at three and six players and December 23
+at four and five.
 Account history and the number of human seats do not affect this choice. The setup screen
 uses `automataVersionsByPlayerCount` from `/api/config` when a table size has one version
 across all supported rules. Older clients see no eligible setups. An explicit request to

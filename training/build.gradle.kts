@@ -34,6 +34,15 @@ dependencies {
     testImplementation(libs.truth)
 }
 
+tasks.register<JavaExec>("expertMatch") {
+    group = "verification"
+    description = "Compare Expert and Hard on paired complete games with the live controllers."
+    workingDir(rootProject.projectDir)
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("dev.aragos.aor.training.ExpertMatch")
+    jvmArgs("-Xmx2g", "-XX:+UseParallelGC", "-XX:ActiveProcessorCount=8")
+}
+
 tasks.register<JavaExec>("benchmark") {
     group = "verification"
     description = "Measures fixed self-play games and optionally checks a prior report's outcomes."

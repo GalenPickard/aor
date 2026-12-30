@@ -354,7 +354,46 @@ try {
     await verifyOpeningTokenPurchases();
     await openBotRoom(4, strategy, {map: 'european'});
     await verifyOpeningTokenPurchases();
-    console.log('Local automated opponents passed: fixed-Hard creation, versioned worker decisions, private bids, draft preservation, single-tab lease/takeover, setup and token flow, pending-worker rewind, explicit resume, phone layout and final abandonment.');
+    await page.send('Page.navigate', {url: web + '/play'});
+    await page.wait(`document.querySelector('#names')`, 'local creation after leaving the table');
+    await page.fill('#names', 'Ada');
+    await page.fill('#game-name', 'Expert and Hard');
+    for (let i = 0; i < 3; i++) await page.click('Add automated opponent');
+    await click('[aria-label="Strategy for automated opponent 2"] button:last-child');
+    await click('[aria-label="Remove automated opponent 1"]');
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.automated-seat [aria-pressed=true]')]
+        .map(b => b.textContent)`), ['Expert', 'Hard'], 'Removal preserves the remaining seat assignments');
+    for (const [width, height, mobile] of [[390, 844, true], [1280, 900, false]]) {
+        await page.send('Emulation.setDeviceMetricsOverride', {width, height, mobile, deviceScaleFactor: 1});
+        await page.evaluate(`document.querySelector('.automated-opponents').scrollIntoView({block: 'center'})`);
+        await page.viewportScreenshot(join(process.env.AOR_BROWSER_ARTIFACTS, `expert-setup-${width}.png`));
+        assert.equal(await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), true);
+    }
+    await page.click('Create game');
+    await page.wait(`document.querySelectorAll('.seat-links a').length === 1`, 'private link for the mixed table');
+    const mixed = await page.evaluate(`document.querySelector('.seat-links a').getAttribute('href')`);
+    gameId = mixed.split('#')[0].split('/').at(-1);
+    token = new URLSearchParams(mixed.split('#')[1]).get('token');
+    await page.send('Page.navigate', {url: web + mixed});
+    const room = await waitState(snapshot => snapshot.submitted.length === 2, 'both strategies bid in the live worker');
+    assert.deepEqual(room.automation.players.map(p => p.policyVersion), ['aor-expert-preview', tactics]);
+    assert.deepEqual(room.game.revealedBids, {});
+    const expertInput = await page.evaluate(`window.botWorkerInputs.find(input => input.policyVersion === 'aor-expert-preview')`);
+    assert.equal(expertInput.observation.candidates.length, 1);
+    await send('bid-capital 40');
+    await waitState(snapshot => snapshot.legalChoices.commands.includes('choose-capital venice'), 'first capital');
+    await send('choose-capital venice');
+    const ready = await waitState(snapshot => snapshot.game.stage === 'TOKEN_PURCHASE' && snapshot.submitted.length === 2,
+        'both strategies buy tokens after capital choice');
+    assert.deepEqual(ready.game.revealedTokenPurchases, {});
+    const inputsForExpert = await page.evaluate(`window.botWorkerInputs.filter(input =>
+        input.policyVersion === 'aor-expert-preview' && input.observation.decision === 'buy-tokens')`);
+    assert(inputsForExpert.length > 0);
+    const sealedOffer = inputsForExpert.at(-1).observation;
+    assert.equal(sealedOffer.candidates.length, 1, 'Expert resolves a legal bid with the packaged model');
+    const result = await send('buy-tokens 0');
+    assert.equal(sealedOffer.candidates[0].command, 'buy-tokens ' + result.game.revealedTokenPurchases[sealedOffer.playerId]);
+    console.log('Local automated opponents passed: per-seat creation, versioned worker decisions, private bids, draft preservation, single-tab lease/takeover, setup and token flow, pending-worker rewind, explicit resume, phone layout and final abandonment.');
 } finally {
     page.ws.close();
     if (second) {second.ws.close(); await fetch(`${cdp}/json/close/${second.target.id}`);}

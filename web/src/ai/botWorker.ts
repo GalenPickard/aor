@@ -1,10 +1,10 @@
 import type {BotAgreementAction, BotAgreementSeat} from '../api';
-import {hardCheckpoint} from './hardCheckpoints';
+import {expertVersion, hardCheckpoint} from './hardCheckpoints';
 import type {HardBotSelector} from 'aor-ai';
 
 type Job = {
     id: string;
-    observation: {configuration?: {playerCount: number}};
+    observation: {configuration?: {playerCount: number}; candidates?: {command: string}[]};
     difficulty: string;
     seed: number;
     policyVersion?: string;
@@ -38,6 +38,10 @@ async function choose(job: Job): Promise<string> {
         const {promisedAgreementPlay} = await import('aor-ai');
         const promised = promisedAgreementPlay(JSON.stringify(job.agreementSeat));
         if (promised) return promised;
+    }
+    // Expert resolves its specialized decisions from the acting seat's projection.
+    if (job.policyVersion === expertVersion && job.observation.candidates?.length === 1) {
+        return job.observation.candidates[0].command;
     }
     const observation = JSON.stringify(job.observation);
     if (!job.policyVersion || job.policyVersion === legacyVersion) {

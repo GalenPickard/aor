@@ -70,6 +70,21 @@ class BotAutomationTest(private val postgres: Boolean) {
         }
 
     @Test
+    fun savedExpertSeatResumesWithTheSamePrivateCommand() =
+        AutomationFixture(postgres, version = dev.aragos.aor.ai.EXPERT_VERSION).use { fixture ->
+            val work = fixture.claim()
+            val job = work.observations.single()
+            val bid = job.observation.candidates.single().command
+            assertThat(job.policyVersion).isEqualTo(dev.aragos.aor.ai.EXPERT_VERSION)
+            assertThat(job.observation.decision).isEqualTo("bid-capital")
+            assertThat(job.commandResponses).isNull()
+            assertThat(fixture.read(work.epoch).observations.single()).isEqualTo(job)
+            fixture.submit(work, job, bid)
+            assertThat(fixture.snapshot().submitted).contains(job.seat)
+            assertThat(fixture.snapshot().game.revealedBids).isEmpty()
+        }
+
+    @Test
     fun storedNovember20HardSeatCanResumeAndSubmitItsSealedBid() =
         resumeStoredCheckpoint("aor-hard-2026-11-20-1")
 

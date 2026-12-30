@@ -63,6 +63,30 @@ after every command on either server build. The default models a one-second refr
 a final refresh. Run comparisons on the same machine and JDK. Cumulative allocation measures
 allocation pressure, while a container memory limit requires a separate Linux cgroup run.
 
+## Expert matches
+
+Use the [paired runner](../training/src/main/kotlin/dev/aragos/aor/training/ExpertMatch.kt)
+to measure Expert against the December 23 and 26 Hard policies used in the browser.
+It uses the production seat projection, hash-checked checkpoints, command adjustments,
+agreements and engine. Each seed runs two games, changing the focal seat from Hard to Expert.
+The two games start with the same shuffle. Later dice and draws can diverge as moves change.
+
+```sh
+./gradlew -q :training:expertMatch --args="60000000 1000 4 hard all" > matches.tsv
+```
+
+Arguments are first seed, number of pairs, worker count, rivals and rule coverage.
+Use `hard`, `expert` or `mixed` rivals. With `shared-opening`, all seats use Expert through
+capital selection in both games. Rivals then use Hard, isolating the effect of subsequent play.
+Every 1,000 pairs with `all` cover every seat of all 228 legal setups. With `basic`, 36 pairs
+cover every seat on both maps with the other options at their defaults. Use fresh seeds when
+checking a policy selected on earlier deals.
+
+The runner writes public results per deal to standard output and an aggregate comparison to
+standard error. Tied winners split one win. A player in Chaos receives zero win share and rank.
+The approximate interval uses the variation in the paired win-share differences. These matches
+measure play against the specified bots.
+
 ## Opponent training
 
 The [ongoing paired strategy campaign](../scripts/automata_campaign/ongoing/OPERATIONS.md)

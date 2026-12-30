@@ -36,6 +36,7 @@ Production is a Render Docker service, PostgreSQL 18 and Firebase email/password
 | `AOR_FEEDBACK_RESEND_API_KEY` | Server-side Resend sending key for feedback notifications |
 | `AOR_FEEDBACK_EMAIL_FROM` / `AOR_FEEDBACK_EMAIL_TO` | Verified sender address / administrator mailbox |
 | `AOR_PUBLIC_ORIGIN` | HTTPS origin for inbox links, defaults to `RENDER_EXTERNAL_URL` |
+| `AOR_EXPERT_POLICY` | Defaults to `true`. Set `false` and restart to hide Expert during setup and refuse new Expert requests. Saved Expert seats still use their recorded policy. |
 | `AOR_TACTICS_POLICY` | Defaults to `true`. Set `false` and restart to return new three- and six-player games to December 23 Hard when strategy is enabled. Saved assignments are unchanged. |
 | `AOR_STRATEGY_POLICY` | Defaults to `true`. Set `false` and restart to disable new December 23 strategy and December 26 tactics assignments together. Existing games retain the recorded version. |
 | `AOR_PURCHASE_POLICY` | Defaults to `true`. Set `false` to disable the December 19 fallback when strategy is disabled. No switch reopens the purchase playtest. |

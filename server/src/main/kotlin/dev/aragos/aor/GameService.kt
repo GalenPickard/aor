@@ -134,7 +134,7 @@ class GameService(
                     undoPolicy,
                 )
                 .copy(name = name)
-                .withOpponents(players.drop(names.size), rules, pauseAfterPhase)
+                .withOpponents(bots, rules, pauseAfterPhase)
         )
         return CreatedGame(
             gameId = id,
@@ -194,7 +194,7 @@ class GameService(
                     name = name,
                     memberships = seats.associate { (seat, account) -> seat to account.id.value },
                 )
-                .withOpponents(header.players.drop(players.size), rules, pauseAfterPhase)
+                .withOpponents(bots, rules, pauseAfterPhase)
         )
         val creatorName = header.players.single { it.id == creatorId }.name
         return CreatedGame(
@@ -849,15 +849,16 @@ class GameService(
         viewer(stored, access) ?: throw ServiceFailure(403, "GAME_MEMBERSHIP_REQUIRED")
 
     private fun StoredGame.withOpponents(
-        players: List<Player>,
+        requests: List<AutomatedPlayerRequest>,
         rules: RuleOptions,
         pauseAfterPhase: Boolean,
     ): StoredGame {
-        if (players.isEmpty()) return this
-        val version = StrategyQualification.controllerVersion(header.players.size, rules)
+        if (requests.isEmpty()) return this
+        val seats = header.players.takeLast(requests.size)
         return copy(
             bots =
-                players.associate { player ->
+                seats.zip(requests).associate { (player, request) ->
+                    val version = request.policy.assign(header.players.size, rules)
                     player.id to
                         AutomatedPlayer(BotDifficulty.HARD, version, credentialsRandom.nextInt())
                 },

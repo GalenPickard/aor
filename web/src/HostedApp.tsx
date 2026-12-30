@@ -8,7 +8,7 @@ import type {Auth, User} from 'firebase/auth';
 import {errorCode, request, setAuthentication} from './api';
 import type {Account, ApplicationConfig, AutomataConfig, CreatedGame, GamePage, GameSummary, Session} from './api';
 import {FeedbackInbox, FeedbackInboxLink} from './FeedbackInbox';
-import {AutomatedOpponents} from './AutomatedOpponents';
+import {AutomatedOpponents, type BotSetup} from './AutomatedOpponents';
 import {ChoiceButtons} from './DecisionControls';
 import {defaultVariants, migrateVariants, validVariants, Variants} from './Variants';
 import {useStoredSetting, isUndoPolicy, isGameFilter} from './preferences';
@@ -187,7 +187,8 @@ function VerifyEmail({user, refresh}: {user: User; refresh: (user: User) => Prom
 function RegisteredGameForm({me, automata}: {me: Account; automata?: AutomataConfig}) {
     const [name, setName] = useState('');
     const [players, setPlayers] = useState<Account[]>([me]);
-    const [botCount, setBotCount] = useState(0);
+    const [bots, setBots] = useState<BotSetup[]>([]);
+    const botCount = bots.length;
     const [pauseAfterPhase, setPauseAfterPhase] = useState(false);
     const seatCount = players.length + botCount;
     const [query, setQuery] = useState('');
@@ -215,7 +216,7 @@ function RegisteredGameForm({me, automata}: {me: Account; automata?: AutomataCon
         try {
             const result = await request<CreatedGame>('/api/games', undefined, {
                 name: name.trim(), players: players.map(player => player.id),
-                bots: Array.from({length: botCount}, () => ({})), pauseAfterPhase: botCount > 0 && pauseAfterPhase,
+                bots, pauseAfterPhase: botCount > 0 && pauseAfterPhase,
                 options: variants, undoPolicy,
             });
             window.location.assign(`/games/${result.gameId}`);
@@ -233,7 +234,7 @@ function RegisteredGameForm({me, automata}: {me: Account; automata?: AutomataCon
                 <button type="button" className="player-handle" disabled={busy || seatCount >= 6} onClick={() => addPlayer(player)}>@{player.handle}</button>
                 <button type="button" className="secondary" disabled={busy || seatCount >= 6} onClick={() => addPlayer(player)}>{t('hosted.add')}</button>
             </li>)}</ul>}
-            <AutomatedOpponents count={botCount} onChange={setBotCount}
+            <AutomatedOpponents bots={bots} onChange={setBots}
                 pauseAfterPhase={pauseAfterPhase} onPauseAfterPhaseChange={setPauseAfterPhase} humanCount={players.length} automata={automata} disabled={busy}/>
             <details className="creation-settings"><summary>{t('table.configuration')}</summary>
             <Variants value={variants} onChange={setVariants} disabled={busy}/>

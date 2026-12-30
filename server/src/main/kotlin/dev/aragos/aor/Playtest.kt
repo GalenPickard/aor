@@ -61,6 +61,7 @@ data class Playtest(
         val policies = game.bots.values.map(AutomatedPlayer::policyVersion).distinct()
         require(
             policies.size == 1 &&
+                policies.single() != dev.aragos.aor.ai.EXPERT_VERSION &&
                 !StrategyQualification.usesStrategy(policies.single()) &&
                 (policies.single() == PURCHASE_VERSION) == (version == PlaytestVersion.IMPROVED)
         ) {

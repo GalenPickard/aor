@@ -192,6 +192,43 @@ class HostedApplicationTest(private val postgres: Boolean) {
     }
 
     @Test
+    fun strategyChoiceIsPerSeatAndArbitraryControllerIdsAreRejected() = withHosted {
+        val refused =
+            post(
+                "/api/games",
+                "alice",
+                mapOf(
+                    "players" to listOf("alice", "bob"),
+                    "bots" to listOf(mapOf("policy" to "aor-expert-preview")),
+                ),
+            )
+        assertThat(refused.status).isEqualTo(HttpStatusCode.BadRequest)
+        assertThat(json.readTree(refused.bodyAsText())["code"].asText())
+            .isEqualTo("INVALID_BOT_POLICY")
+        assertThat(store.ids()).isEmpty()
+
+        val created =
+            post(
+                "/api/games",
+                "alice",
+                mapOf(
+                    "players" to listOf("alice"),
+                    "bots" to
+                        listOf(
+                            mapOf("name" to "Ada", "policy" to "expert"),
+                            emptyMap<String, String>(),
+                        ),
+                ),
+            )
+        assertThat(created.status).isEqualTo(HttpStatusCode.Created)
+        val saved = store.read(json.readTree(created.bodyAsText())["gameId"].asText())
+        assertThat(saved.bots.getValue(PlayerId("p2")).policyVersion)
+            .isEqualTo("aor-expert-preview")
+        assertThat(saved.bots.getValue(PlayerId("p3")).policyVersion)
+            .isEqualTo("aor-hard-2026-12-26-1")
+    }
+
+    @Test
     fun onlineCreationRequiresAtLeastThreeHumanPlayers() = withHosted {
         val response = post("/api/games", "alice", mapOf("players" to listOf("alice", "bob")))
 

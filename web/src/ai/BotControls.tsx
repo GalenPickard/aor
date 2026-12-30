@@ -1,5 +1,6 @@
 import type {Snapshot} from '../api';
 import {t} from '../messages';
+import {expertVersion} from './hardCheckpoints';
 import {LabelMessage, PlayerLabel} from '../IdentityLabel';
 import type {useBotAutomation} from './useBotAutomation';
 
@@ -13,7 +14,9 @@ export function BotControls({snapshot, status, operating, control, savingPhasePa
     const publicStatus = !automation.canControl && !automation.paused && status !== 'finished' ? 'hosted' : status;
     return <div className="bot-controls">
         <p><strong>{t('bots.opponents')}</strong></p>
-        <ul>{automation.players.map(player => <li key={player.id}>{player.name} · {t(`bots.difficulty.${player.difficulty}`)}</li>)}</ul>
+        <ul>{automation.players.map(player => <li key={player.id}>
+            {player.name} · {t(player.policyVersion === expertVersion ? 'bots.expert' : `bots.difficulty.${player.difficulty}`)}
+        </li>)}</ul>
         <p className="small" role="status">{t(`bots.status.${publicStatus}`)}</p>
         {automation.canControl && <>
             <label className="bot-phase-option">

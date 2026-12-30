@@ -2,16 +2,12 @@ package dev.aragos.aor
 
 import dev.aragos.aor.ai.BotDifficulty
 import dev.aragos.aor.ai.BotObservation
-import dev.aragos.aor.ai.BotObservations
 import dev.aragos.aor.ai.PhaseInitiativeInput
-import dev.aragos.aor.ai.PhaseInitiativePolicy
-import dev.aragos.aor.ai.QUALIFIED_OPENING_AND_PATRONAGE_VERSION
-import dev.aragos.aor.ai.hardCheckpointVersions
 import java.security.MessageDigest
 import java.util.UUID
 
 /** A new automated seat; its display name is fixed when the game is created. */
-data class AutomatedPlayerRequest(val name: String) {
+data class AutomatedPlayerRequest(val name: String, val policy: BotStrategy = BotStrategy.HARD) {
     init {
         require(name.isNotBlank() && name == name.trim() && name.length <= 60) {
             "An automated player requires a trimmed display name of one through 60 characters."
@@ -503,53 +499,17 @@ internal object BotAutomation {
                             checkNotNull(game.bots[seat]) {
                                 "A ready automated seat requires its controller."
                             }
-                        val decision = decisionId(game, seat)
-                        val state = game.state()
-                        val view = state.viewForDecision(seat)
-                        val baseline =
-                            BotObservations.from(
-                                view,
-                                state.legalChoices(seat),
-                                seat,
-                                choice,
-                                state.header.rulesVersion,
+                        game
+                            .state()
+                            .botDecision(
+                                seat = seat,
+                                choice = choice,
+                                bot = bot,
+                                decisionId = decisionId(game, seat),
+                                submissionVersion = game.submissionVersions[seat],
+                                agreementSeat = agreementSeats.firstOrNull { it.seat == seat },
+                                playtest = game.playtest != null,
                             )
-                        val policy = ProjectedBotPolicy(bot.policyVersion, state)
-                        val observation = policy.observation(baseline, view)
-                        val seed = bot.seed xor decision.hashCode()
-                        val checkpoint = bot.policyVersion in hardCheckpointVersions
-                        val initiative =
-                            if (checkpoint && observation.decision == "buy-tokens") {
-                                PhaseInitiativePolicy.project(view, seat)
-                            } else null
-                        val commandResponses =
-                            policy.responses(
-                                observation,
-                                view,
-                                agreementSeats.firstOrNull { it.seat == seat },
-                                seed,
-                                initiative,
-                            )
-                        val finish =
-                            if (checkpoint && observation.decision == "purchase-advances") {
-                                FinalAdvancePlan.quote(state, view, seat)
-                            } else null
-                        BotDecisionWork(
-                            seat = seat,
-                            difficulty = bot.difficulty,
-                            seed = seed,
-                            decisionId = decision,
-                            submissionVersion = game.submissionVersions[seat],
-                            observation = observation,
-                            // Both playtest arms use the same count-specific checkpoint.
-                            // Server-side responses still follow the stored seat's policy.
-                            policyVersion =
-                                if (game.playtest != null) QUALIFIED_OPENING_AND_PATRONAGE_VERSION
-                                else bot.policyVersion,
-                            initiative = initiative,
-                            finish = finish,
-                            commandResponses = commandResponses.takeIf { it.isNotEmpty() },
-                        )
                     },
             operationReceipts =
                 runner.receipts.map(BotOperationReceipt::operationId) +

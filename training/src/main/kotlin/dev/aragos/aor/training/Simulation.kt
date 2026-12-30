@@ -1,6 +1,8 @@
 package dev.aragos.aor.training
 
 import dev.aragos.aor.AgreementSession
+import dev.aragos.aor.AutomatedPlayer
+import dev.aragos.aor.BotDecisionWork
 import dev.aragos.aor.DieRoll
 import dev.aragos.aor.Entry
 import dev.aragos.aor.GameHeader
@@ -14,15 +16,48 @@ import dev.aragos.aor.ScoreView
 import dev.aragos.aor.Stage
 import dev.aragos.aor.SystemNeed
 import dev.aragos.aor.TextCodec
+import dev.aragos.aor.ai.BotCandidate
 import dev.aragos.aor.ai.BotDifficulty
 import dev.aragos.aor.ai.BotModel
 import dev.aragos.aor.ai.BotObservations
 import dev.aragos.aor.ai.BotPolicy
+import dev.aragos.aor.ai.CheckpointPolicy
+import dev.aragos.aor.ai.EXPERT_VERSION
+import dev.aragos.aor.botDecision
 import java.util.concurrent.CancellationException
 import kotlin.random.Random
 
 /** A simulated policy has the same observation-only access as a browser-hosted opponent. */
-data class Competitor(val model: BotModel, val difficulty: BotDifficulty = BotDifficulty.NORMAL)
+sealed interface SimulationSeat
+
+data class Competitor(val model: BotModel, val difficulty: BotDifficulty = BotDifficulty.NORMAL) :
+    SimulationSeat
+
+/** Runs the leased runner's projection and the browser's checkpoint and response lookup. */
+internal class PublishedSeat(
+    private val version: String,
+    private val checkpoint: CheckpointPolicy,
+    private val openingVersion: String = version,
+) : SimulationSeat {
+    fun versionFor(decision: String): String =
+        when (decision) {
+            "return-card",
+            "bid-capital",
+            "choose-capital" -> openingVersion
+            else -> version
+        }
+
+    fun choose(job: BotDecisionWork): BotCandidate {
+        val offers = job.observation.candidates
+        val raw =
+            if (job.policyVersion == EXPERT_VERSION && offers.size == 1) {
+                offers.single().command
+            } else checkpoint.choose(job.observation, job.initiative, job.finish, job.seed)
+        val command = job.commandResponses?.get(raw) ?: raw
+        // A server adjustment, e.g. a finer token bid, can be outside the original menu.
+        return offers.find { it.command == command } ?: BotCandidate(command, emptyMap())
+    }
+}
 
 /** Public coverage facts; no actual hidden hand or deck order is retained in training reports. */
 data class GameCoverage(
@@ -73,7 +108,7 @@ class Simulation(private val maxDecisions: Int = 12000) {
     fun play(
         configuration: TrainingConfiguration,
         seed: Int,
-        competitors: List<Competitor>,
+        competitors: List<SimulationSeat>,
         deadlineNanos: Long = Long.MAX_VALUE,
         verifyReplay: Boolean = false,
     ): SimulatedGame {
@@ -133,25 +168,43 @@ class Simulation(private val maxDecisions: Int = 12000) {
             val actions = actors.map { actor ->
                 val seat = players.indexOfFirst { it.id == actor }
                 val competitor = competitors[seat]
-                val observation = BotObservations.from(state, actor)
-                observation.candidates.flatMapTo(features) { it.features.keys }
                 val promised = agreements.promisedPlay(actor)
+                val actionSeed = seed xor (step * 65537 + seat * 8191)
+                val job =
+                    if (competitor is PublishedSeat && promised == null) {
+                        state.botDecision(
+                            actor,
+                            prompt.choice,
+                            AutomatedPlayer(
+                                BotDifficulty.HARD,
+                                competitor.versionFor(prompt.choice),
+                                actionSeed,
+                            ),
+                            "",
+                        )
+                    } else null
+                val observation = job?.observation ?: BotObservations.from(state, actor)
+                observation.candidates.flatMapTo(features) { it.features.keys }
                 val candidate =
                     if (promised != null) {
                         checkNotNull(observation.candidates.find { it.command == promised }) {
                             "The promised card play must be offered to its seat: $promised."
                         }
-                    } else {
-                        BotPolicy.chooseCandidate(
-                            observation = observation,
-                            difficulty = competitor.difficulty,
-                            seed = seed xor (step * 65537 + seat * 8191),
-                            model = competitor.model,
-                        )
-                    }
+                    } else
+                        when (competitor) {
+                            is PublishedSeat -> competitor.choose(checkNotNull(job))
+                            is Competitor ->
+                                BotPolicy.chooseCandidate(
+                                    observation = observation,
+                                    difficulty = competitor.difficulty,
+                                    seed = actionSeed,
+                                    model = competitor.model,
+                                )
+                        }
                 decisions[observation.decision] = (decisions[observation.decision] ?: 0) + 1
                 families[candidate.family] = (families[candidate.family] ?: 0) + 1
                 val action = TextCodec.parseAction(candidate.command, state, actor = actor)
+                if (competitor is PublishedSeat) check(action.command.toText() == candidate.command)
                 if (candidate.command.startsWith("play ")) {
                     val reference = candidate.command.split(' ').getOrNull(1)
                     state
