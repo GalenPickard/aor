@@ -159,6 +159,36 @@ class ExpertFinalPurchasesTest {
         assertThat(action).isEqualTo("buy-advance C")
     }
 
+    @Test
+    fun currentPolicyCanStartSearchingOnTheLikelyLastRound() {
+        val state = position("ABDEFGHIJKLMNOPQRSTUVWYZ", 20).copy(endingTriggered = false)
+        val view = state.viewForDecision(seat)
+        val observation = BotObservations.from(state, seat)
+        val action =
+            ExpertFinalPurchases.choose(
+                view,
+                observation,
+                emptySet(),
+                "pass",
+                anticipateEnding = true,
+            )
+        assertThat(action).isEqualTo("buy-advance X")
+
+        val open = purchaseFixture(4, 50).viewForDecision(seat)
+        assertThat(
+                ExpertFinalPurchases.likelyLastRound(open.copy(currentEpoch = 2, deckRemaining = 1))
+            )
+            .isFalse()
+        assertThat(
+                ExpertFinalPurchases.likelyLastRound(open.copy(currentEpoch = 3, deckRemaining = 5))
+            )
+            .isTrue()
+        assertThat(
+                ExpertFinalPurchases.likelyLastRound(open.copy(currentEpoch = 3, deckRemaining = 7))
+            )
+            .isFalse()
+    }
+
     private fun pending(card: String, unplayed: Set<String> = setOf(card)): GameState {
         val base = position("AIJ", 40)
         val other = PlayerId("p2")

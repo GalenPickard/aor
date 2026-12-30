@@ -356,10 +356,24 @@ try {
     await verifyOpeningTokenPurchases();
     await page.send('Page.navigate', {url: web + '/play'});
     await page.wait(`document.querySelector('#names')`, 'local creation after leaving the table');
+    const solo = 'Set up solo play against two Experts';
+    await page.click(solo);
+    assert.equal(await page.evaluate("document.querySelector('#names').value"), 'Player');
+    assert.equal(await page.evaluate("document.querySelector('#game-name').value"), 'Solo against two Experts');
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.automated-seat [aria-pressed=true]')]
+        .map(b => b.textContent)`), ['Expert', 'Expert']);
+    assert.equal(await page.evaluate('window.botWorkerInputs.length'), 0, 'A preset never starts a game');
+    await click('[aria-label="Remove automated opponent 2"]');
+    await click('[aria-label="Remove automated opponent 1"]');
+    await page.fill('#names', 'Ada\nGrace');
+    assert.equal(await page.evaluate(`document.querySelector('.local-creation').textContent.includes("${solo}")`), false,
+        'Keep an edited human roster intact');
     await page.fill('#names', 'Ada');
     await page.fill('#game-name', 'Expert and Hard');
-    for (let i = 0; i < 3; i++) await page.click('Add automated opponent');
-    await click('[aria-label="Strategy for automated opponent 2"] button:last-child');
+    await page.click(solo);
+    assert.equal(await page.evaluate("document.querySelector('#names').value"), 'Ada');
+    assert.equal(await page.evaluate("document.querySelector('#game-name').value"), 'Expert and Hard');
+    await page.click('Add automated opponent');
     await click('[aria-label="Remove automated opponent 1"]');
     assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.automated-seat [aria-pressed=true]')]
         .map(b => b.textContent)`), ['Expert', 'Hard'], 'Removal preserves the remaining seat assignments');
@@ -376,9 +390,9 @@ try {
     token = new URLSearchParams(mixed.split('#')[1]).get('token');
     await page.send('Page.navigate', {url: web + mixed});
     const room = await waitState(snapshot => snapshot.submitted.length === 2, 'both strategies bid in the live worker');
-    assert.deepEqual(room.automation.players.map(p => p.policyVersion), ['aor-expert-preview', tactics]);
+    assert.deepEqual(room.automation.players.map(p => p.policyVersion), ['aor-expert-1', tactics]);
     assert.deepEqual(room.game.revealedBids, {});
-    const expertInput = await page.evaluate(`window.botWorkerInputs.find(input => input.policyVersion === 'aor-expert-preview')`);
+    const expertInput = await page.evaluate(`window.botWorkerInputs.find(input => input.policyVersion === 'aor-expert-1')`);
     assert.equal(expertInput.observation.candidates.length, 1);
     await send('bid-capital 40');
     await waitState(snapshot => snapshot.legalChoices.commands.includes('choose-capital venice'), 'first capital');
@@ -387,7 +401,7 @@ try {
         'both strategies buy tokens after capital choice');
     assert.deepEqual(ready.game.revealedTokenPurchases, {});
     const inputsForExpert = await page.evaluate(`window.botWorkerInputs.filter(input =>
-        input.policyVersion === 'aor-expert-preview' && input.observation.decision === 'buy-tokens')`);
+        input.policyVersion === 'aor-expert-1' && input.observation.decision === 'buy-tokens')`);
     assert(inputsForExpert.length > 0);
     const sealedOffer = inputsForExpert.at(-1).observation;
     assert.equal(sealedOffer.candidates.length, 1, 'Expert resolves a legal bid with the packaged model');

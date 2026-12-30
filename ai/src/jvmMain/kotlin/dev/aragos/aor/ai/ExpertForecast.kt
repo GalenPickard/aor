@@ -19,19 +19,19 @@ internal object ExpertForecast {
     private const val INPUTS = 112
     private const val PRICES = 39
     private const val REFERENCES = 24
-    private val checkpoint by lazy {
-        ExpertNetwork.load(
+    private val checkpoint =
+        ExpertCheckpoint(
             "forecast",
+            "4ae4cc52d4372ead1132981c347d47468f02ac5a2f6b3dd8256604b20bde9110",
             "267fb386b05595492ef94096325285625e5bf85156f52d4dcaa03c851ffbaea7",
             INPUTS,
             96,
             PRICES + REFERENCES,
         )
-    }
 
-    fun prices(view: GameView, bidder: PlayerView): FloatArray {
+    fun prices(view: GameView, bidder: PlayerView, version: String = EXPERT_VERSION): FloatArray {
         val frame = PublicPosition(view, bidder)
-        val scores = checkpoint.evaluate(frame.project())
+        val scores = checkpoint[version].evaluate(frame.project())
         val logits = scores.copyOf(PRICES)
         for ((i, index) in frame.references.withIndex()) {
             if (index >= 0) logits[index] += scores[PRICES + i]

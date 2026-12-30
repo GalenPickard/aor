@@ -38,17 +38,22 @@ internal object ExpertEconomy {
     private const val BEFORE_ALL = 300
     private const val BEFORE_LEADER = 344
     private const val PRIORITY_LOW = 388
-    private val checkpoint by lazy {
-        ExpertNetwork.load(
+    private val checkpoint =
+        ExpertCheckpoint(
             "economy",
+            "5c9c3f6e4489f8c5ae245349dfc2388aa4c324f626a586cb4495978af0e8fd8e",
             "e9530735d4dea36378ef843cec5fa0fea0d084e4f669da08f16270d1685c53d0",
             INPUTS,
             112,
             OUTPUTS,
         )
-    }
 
-    fun choose(view: GameView, observation: BotObservation, publicDiscards: Set<String>): String? =
+    fun choose(
+        view: GameView,
+        observation: BotObservation,
+        publicDiscards: Set<String>,
+        version: String = EXPERT_VERSION,
+    ): String? =
         when (observation.decision) {
             "buy-tokens",
             "purchase-shipping",
@@ -56,14 +61,45 @@ internal object ExpertEconomy {
             "purchase-stabilization",
             "buy-card" ->
                 observation.candidates.singleOrNull()?.command
-                    ?: Budget(view, observation, publicDiscards).best()
+                    ?: Budget(view, observation, publicDiscards, version).best()
             else -> null
         }
+
+    /** Preserve the option to spend cash when taking more misery is too costly. */
+    internal fun adjustBudget(
+        view: GameView,
+        observation: BotObservation,
+        proposed: String,
+    ): String {
+        if (
+            view.endingTriggered ||
+                proposed != "stabilize misery" ||
+                observation.candidates.none { it.command == "stabilize cash" }
+        )
+            return proposed
+
+        // Cheap rival capitals leave more cash for their expansion. Protect against
+        // mounting debt earlier in those games. Only revealed bids count.
+        val me = view.players.single { it.id.value == observation.playerId }
+        val rivals = view.players.filter { it.id != me.id && it.misery != MiseryStep.CHAOS }
+        if (rivals.isEmpty()) return proposed
+        val prices = rivals.map { view.revealedBids[it.id] ?: return proposed }
+        val cheapCapitals = prices.max() <= 6 && prices.average() <= 4.0
+        val payFrom =
+            when {
+                cheapCapitals -> MiseryStep.FORTY
+                view.players.size == 3 -> MiseryStep.FOUR_HUNDRED_FIFTY
+                view.players.size == 4 -> MiseryStep.TWO_HUNDRED_FIFTY
+                else -> MiseryStep.NINETY
+            }
+        return if (me.misery >= payFrom) "stabilize cash" else proposed
+    }
 
     private class Budget(
         private val view: GameView,
         private val observation: BotObservation,
         private val publicDiscards: Set<String>,
+        private val version: String,
     ) {
         private val me = view.players.single { it.id.value == observation.playerId }
         private val rivals = view.players.filter { it.id != me.id && it.misery != MiseryStep.CHAOS }
@@ -106,7 +142,7 @@ internal object ExpertEconomy {
             val available = commands.indices.filter { commands[it] != null }
             if (available.size < 2) return available.firstOrNull()?.let { commands[it] }
             val inputs = project()
-            val scores = checkpoint.evaluate(inputs)
+            val scores = checkpoint[version].evaluate(inputs)
             // Five learned coefficients value acting early at each possible price.
             val winner = available.maxBy { slot ->
                 val base = hints[slot] + scores[slot]
@@ -224,7 +260,7 @@ internal object ExpertEconomy {
             for (slot in bidPrices.indices) if (bidPrices[slot] >= 0)
                 x[BEFORE_ALL + bidIndex(slot)] = 1f
             for (rival in rivals) {
-                val probabilities = ExpertForecast.prices(view, rival)
+                val probabilities = ExpertForecast.prices(view, rival, version)
                 // A late chooser of turn position can move in front of a tied rival.
                 val tie =
                     if (view.capitalOrder.indexOf(me.id) > view.capitalOrder.indexOf(rival.id)) 0.9f

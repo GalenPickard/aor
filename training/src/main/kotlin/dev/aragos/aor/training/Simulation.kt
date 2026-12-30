@@ -22,7 +22,7 @@ import dev.aragos.aor.ai.BotModel
 import dev.aragos.aor.ai.BotObservations
 import dev.aragos.aor.ai.BotPolicy
 import dev.aragos.aor.ai.CheckpointPolicy
-import dev.aragos.aor.ai.EXPERT_VERSION
+import dev.aragos.aor.ai.ExpertPolicy
 import dev.aragos.aor.botDecision
 import java.util.concurrent.CancellationException
 import kotlin.random.Random
@@ -60,7 +60,7 @@ internal class PublishedSeat(
     fun choose(job: BotDecisionWork): BotCandidate {
         val offers = job.observation.candidates
         val raw =
-            if (job.policyVersion == EXPERT_VERSION && offers.size == 1) {
+            if (ExpertPolicy.supports(job.policyVersion) && offers.size == 1) {
                 offers.single().command
             } else checkpoint.choose(job.observation, job.initiative, job.finish, job.seed)
         val command = job.commandResponses?.get(raw) ?: raw
@@ -199,9 +199,10 @@ class Simulation(private val maxDecisions: Int = 12000) {
                 observation.candidates.flatMapTo(features) { it.features.keys }
                 val candidate =
                     if (promised != null) {
-                        checkNotNull(observation.candidates.find { it.command == promised }) {
-                            "The promised card play must be offered to its seat: $promised."
-                        }
+                        // Signed plays come from legal prospects. As in the browser, a play can
+                        // fall outside the worker's bounded menu. The engine still validates it.
+                        observation.candidates.find { it.command == promised }
+                            ?: BotCandidate(promised, emptyMap())
                     } else
                         when (competitor) {
                             is PublishedSeat -> competitor.choose(checkNotNull(job))

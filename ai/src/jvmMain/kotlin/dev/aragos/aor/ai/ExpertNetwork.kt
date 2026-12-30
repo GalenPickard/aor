@@ -7,6 +7,41 @@ import java.util.HexFormat
 import kotlin.math.roundToInt
 import kotlin.math.tanh
 
+/** The two builds share feature layouts, but each saved seat keeps its original parameters. */
+internal class ExpertCheckpoint(
+    name: String,
+    currentDigest: String,
+    previewDigest: String,
+    inputs: Int,
+    hidden: Int,
+    outputs: Int,
+    embedding: Int = 0,
+    destinations: Int = 0,
+) {
+    private val current by lazy {
+        ExpertNetwork.load(name, currentDigest, inputs, hidden, outputs, embedding, destinations)
+    }
+    private val preview by lazy {
+        ExpertNetwork.load(
+            name,
+            previewDigest,
+            inputs,
+            hidden,
+            outputs,
+            embedding,
+            destinations,
+            EXPERT_PREVIEW_VERSION,
+        )
+    }
+
+    operator fun get(version: String): ExpertNetwork =
+        when (version) {
+            EXPERT_VERSION -> current
+            EXPERT_PREVIEW_VERSION -> preview
+            else -> error("Unsupported Expert version $version")
+        }
+}
+
 /**
  * Read-only, row-major float32 weights in PyTorch Linear order (W1, b1, W2, b2). A third projection
  * (W3, b3) and an optional lookup table embed commands and destinations. Only the parameters are
@@ -71,8 +106,10 @@ private constructor(
             outputs: Int,
             embedding: Int = 0,
             destinations: Int = 0,
+            version: String = EXPERT_VERSION,
         ): ExpertNetwork {
-            val resource = "/automata/$EXPERT_VERSION/$name.f32"
+            require(ExpertPolicy.supports(version))
+            val resource = "/automata/$version/$name.f32"
             val global = (inputs + 1) * hidden + (hidden + 1) * outputs
             val local = (outputs - embedding + 1 + destinations) * embedding
             val size = (global + local) * Float.SIZE_BYTES

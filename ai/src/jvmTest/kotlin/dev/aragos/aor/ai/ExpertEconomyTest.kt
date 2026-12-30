@@ -74,6 +74,58 @@ class ExpertEconomyTest {
         assertThat(distribution.drop(7).all { it == 0f }).isTrue()
     }
 
+    @Test
+    fun onlyOverridesStabilizationWhenSafeAndCashIsOffered() {
+        val base = purchaseFixture(3, 40, MiseryStep.entries[5])
+        val view = base.viewForDecision(me)
+        val cash = "stabilize cash"
+        val debt = "stabilize misery"
+        val menu =
+            BotObservations.from(base, me)
+                .copy(
+                    decision = "purchase-stabilization",
+                    candidates =
+                        listOf(BotCandidate(debt, emptyMap()), BotCandidate(cash, emptyMap())),
+                    advancePlanning = null,
+                )
+        val low = view.copy(revealedBids = view.players.associate { it.id to 3 })
+        val high = view.copy(revealedBids = view.players.associate { it.id to 11 })
+        val partial = menu.copy(candidates = menu.candidates.take(1))
+        val distressed =
+            high.copy(
+                players =
+                    high.players.map {
+                        if (it.id == me) it.copy(misery = MiseryStep.entries[11]) else it
+                    }
+            )
+        assertThat(ExpertEconomy.adjustBudget(low, menu, debt)).isEqualTo(cash)
+        assertThat(ExpertEconomy.adjustBudget(high, menu, debt)).isEqualTo(debt)
+        assertThat(ExpertEconomy.adjustBudget(distressed, menu, debt)).isEqualTo(debt)
+        val highOwn = low.copy(revealedBids = low.revealedBids + (me to 19))
+        assertThat(ExpertEconomy.adjustBudget(highOwn, menu, debt)).isEqualTo(cash)
+        assertThat(ExpertEconomy.adjustBudget(low.copy(revealedBids = emptyMap()), menu, debt))
+            .isEqualTo(debt)
+        // The printed value of a misery box is not its index on the track.
+        for ((count, threshold) in
+            mapOf(
+                3 to MiseryStep.FOUR_HUNDRED_FIFTY,
+                4 to MiseryStep.TWO_HUNDRED_FIFTY,
+                5 to MiseryStep.NINETY,
+                6 to MiseryStep.NINETY,
+            )) {
+            fun offerAt(box: MiseryStep): String {
+                val draft = purchaseFixture(count, 40, box).viewForDecision(me)
+                val table = draft.copy(revealedBids = draft.players.associate { it.id to 13 })
+                return ExpertEconomy.adjustBudget(table, menu, debt)
+            }
+            assertThat(offerAt(MiseryStep.entries[threshold.ordinal - 1])).isEqualTo(debt)
+            assertThat(offerAt(threshold)).isEqualTo(cash)
+        }
+        assertThat(ExpertEconomy.adjustBudget(low, partial, debt)).isEqualTo(debt)
+        assertThat(ExpertEconomy.adjustBudget(low.copy(endingTriggered = true), menu, debt))
+            .isEqualTo(debt)
+    }
+
     private fun move(state: GameState): String {
         val observation = BotObservations.from(state, me)
         val picked =

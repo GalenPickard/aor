@@ -5,9 +5,10 @@ and persistence, React table, and experimental automated opponents.
 
 ## Play the Expert preview
 
-This branch contains a preview of Expert. It was trained on full
-games against Hard, earlier opponents and other copies of itself. You can play against
-it using one terminal, JDK 21 and Node 24.12 or later with npm. No model service or GPU is required.
+New games on this branch use `aor-expert-1` when you choose **Expert**.
+It learned from complete games against Hard, previous Experts and other copies of itself.
+You need Git, JDK 21 and Node 24.12 or later with npm on macOS or Linux.
+The first build downloads dependencies. The game and its opponents run on your CPU.
 
 ```sh
 git clone --single-branch --branch galen.pickard/expert-preview https://github.com/GalenPickard/aor.git aor-expert
@@ -15,18 +16,33 @@ cd aor-expert
 ./scripts/play-expert.sh
 ```
 
-1. Open [the local table](http://127.0.0.1:19876/) and create a game.
-2. Add two automated opponents. Choose **Expert** for both and start the game.
+1. Open [the local table](http://127.0.0.1:19876/) and choose **Set up solo play against two Experts**.
+2. Edit your name if you like. Choose **Create game**, then **Open seat**.
 3. Bookmark the full private player link, including everything after `#`. Anyone with
    this link can take your seat.
-4. Keep the creator’s table tab and terminal open while playing. More opponents,
-   Hard seats and additional humans are optional.
+4. Keep your seat tab and terminal open. When the table pauses for agreements, choose
+   **Let opponents play** to continue. To skip these pauses in solo games, open
+   **Game options** at the table and select **Always decline agreement offers**.
+
+You can mix Hard, Expert and additional human players in the setup form. Use
+automated opponents for trusted play. The creator can inspect their hands and
+proposed moves, including sealed bids, and submit a different legal move. Expert
+cannot see your private hand or unrevealed bids.
+
+To study a move, select **Pause after each automated opponent’s phase** at the table.
+Choose **Resume automated opponents** when you’re ready to continue.
 
 The launcher builds the site and runs a single local game server. This address
 works only on the computer running it. Use Control-C to stop. Run the script again
 to resume and open your saved private player link. Preview saves
 are isolated in `.aor-data/expert-preview`. You can change the port with
 `AOR_HTTP_PORT=19877 ./scripts/play-expert.sh`.
+
+If you already cloned this branch, stop the server, run `git pull --ff-only` from
+`aor-expert` and restart `./scripts/play-expert.sh`. Reload the browser tab and
+**start a new game** to use the new Expert. Games created with the original preview keep playing that version.
+
+[How Expert plays](docs/design.md#expert-decisions) · [Compare Expert with Hard or the original preview](docs/contributing.md#expert-matches)
 
 ## Run locally
 

@@ -193,18 +193,20 @@ class HostedApplicationTest(private val postgres: Boolean) {
 
     @Test
     fun strategyChoiceIsPerSeatAndArbitraryControllerIdsAreRejected() = withHosted {
-        val refused =
-            post(
-                "/api/games",
-                "alice",
-                mapOf(
-                    "players" to listOf("alice", "bob"),
-                    "bots" to listOf(mapOf("policy" to "aor-expert-preview")),
-                ),
-            )
-        assertThat(refused.status).isEqualTo(HttpStatusCode.BadRequest)
-        assertThat(json.readTree(refused.bodyAsText())["code"].asText())
-            .isEqualTo("INVALID_BOT_POLICY")
+        for (version in listOf("aor-expert-1", "aor-expert-preview")) {
+            val refused =
+                post(
+                    "/api/games",
+                    "alice",
+                    mapOf(
+                        "players" to listOf("alice", "bob"),
+                        "bots" to listOf(mapOf("policy" to version)),
+                    ),
+                )
+            assertThat(refused.status).isEqualTo(HttpStatusCode.BadRequest)
+            assertThat(json.readTree(refused.bodyAsText())["code"].asText())
+                .isEqualTo("INVALID_BOT_POLICY")
+        }
         assertThat(store.ids()).isEmpty()
 
         val created =
@@ -222,8 +224,7 @@ class HostedApplicationTest(private val postgres: Boolean) {
             )
         assertThat(created.status).isEqualTo(HttpStatusCode.Created)
         val saved = store.read(json.readTree(created.bodyAsText())["gameId"].asText())
-        assertThat(saved.bots.getValue(PlayerId("p2")).policyVersion)
-            .isEqualTo("aor-expert-preview")
+        assertThat(saved.bots.getValue(PlayerId("p2")).policyVersion).isEqualTo("aor-expert-1")
         assertThat(saved.bots.getValue(PlayerId("p3")).policyVersion)
             .isEqualTo("aor-hard-2026-12-26-1")
     }

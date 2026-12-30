@@ -72,9 +72,10 @@ internal class CathedralOdds(view: GameView, me: PlayerId) {
 
 /** Reconsider landings, attacks and card purchases after each placement or roll. */
 internal object ExpertExpansion {
-    private val policy by lazy {
-        ExpertNetwork.load(
+    private val policy =
+        ExpertCheckpoint(
             "expansion",
+            "9797360faf65eb9ad5a49ece2c9d14728ae73db6e8803fca039c40c0e37cc2c2",
             "a010611fa5d1ca5ea53b93a7091449738254581261863a69d499bcd2f69576b4",
             INPUTS,
             112,
@@ -82,12 +83,16 @@ internal object ExpertExpansion {
             EMBEDDING,
             ProvinceIndex.SIZE,
         )
-    }
 
-    fun choose(view: GameView, observation: BotObservation, publicDiscards: Set<String>): String? {
+    fun choose(
+        view: GameView,
+        observation: BotObservation,
+        publicDiscards: Set<String>,
+        version: String = EXPERT_VERSION,
+    ): String? {
         if (observation.decision != "expand" || observation.expansionPlanning == null) return null
         return observation.candidates.singleOrNull()?.command
-            ?: Destinations(view, observation, publicDiscards).select(policy)
+            ?: Destinations(view, observation, publicDiscards).select(policy[version])
     }
 }
 

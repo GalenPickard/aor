@@ -1,6 +1,7 @@
 package dev.aragos.aor
 
 import com.fasterxml.jackson.databind.JsonNode
+import dev.aragos.aor.ai.ExpertPolicy
 import dev.aragos.aor.ai.PURCHASE_VERSION
 import java.util.UUID
 
@@ -61,7 +62,7 @@ data class Playtest(
         val policies = game.bots.values.map(AutomatedPlayer::policyVersion).distinct()
         require(
             policies.size == 1 &&
-                policies.single() != dev.aragos.aor.ai.EXPERT_VERSION &&
+                !ExpertPolicy.supports(policies.single()) &&
                 !StrategyQualification.usesStrategy(policies.single()) &&
                 (policies.single() == PURCHASE_VERSION) == (version == PlaytestVersion.IMPROVED)
         ) {

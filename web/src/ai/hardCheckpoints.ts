@@ -1,4 +1,10 @@
-export const expertVersion = 'aor-expert-preview';
+export const expertVersion = 'aor-expert-1';
+
+/** Older saved seats keep their policy. Only expertVersion is offered during setup. */
+export function isExpertVersion(version: string | undefined) {
+    return version === expertVersion || version === 'aor-expert-preview';
+}
+
 const originalVersion = 'aor-hard-2026-11-20-1';
 const marketVersion = 'aor-hard-2026-11-21-1';
 const expansionVersion = 'aor-hard-2026-11-22-1';
@@ -60,7 +66,7 @@ export function hardCheckpoint(version: string, playerCount: number) {
         if (playerCount === 6) return sixPlayerExpansion;
     }
     // These seats use the same checkpoint. The server composes all adjustments into one response.
-    const strategy = version === expertVersion || version === strategyVersion ||
+    const strategy = isExpertVersion(version) || version === strategyVersion ||
         (version === tacticsVersion && (playerCount === 3 || playerCount === 6));
     if (version === qualifiedVersion || version === purchaseVersion || strategy) {
         if (playerCount === 3) return {...threePlayerExpansion, market: true};

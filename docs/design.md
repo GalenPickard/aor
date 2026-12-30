@@ -312,7 +312,7 @@ Agreements still take precedence. Existing games keep their saved assignments.
 
 ### Expert decisions
 
-`aor-expert-preview` is an opt-in strategy. [BotDecision.kt](../server/src/main/kotlin/dev/aragos/aor/BotDecision.kt)
+`aor-expert-1` is an opt-in strategy. [BotDecision.kt](../server/src/main/kotlin/dev/aragos/aor/BotDecision.kt)
 passes [ExpertPolicy](../ai/src/jvmMain/kotlin/dev/aragos/aor/ai/ExpertPolicy.kt) only the
 acting seat’s view, public discards, candidate commands and decision seed. A promised
 play takes priority. Opponents’ private cards, unrevealed bids, the shuffle order and
@@ -331,25 +331,61 @@ public facts and previous reveals. The JVM runs all six on the CPU.
 | `timing` | When to play cards, including the choice of commodity and the option to hold a card |
 | `responses` | Turn position, Renaissance, Cathedral, Windmill, Civil War losses and misery relief |
 
-The economic policy compares the chance of moving ahead of the leader and other rivals
-with what each token budget leaves for purchases. The expansion policy combines public
-ownership and reach with a learned vector for each province. A tactical evaluator prices
-card targets and the effects of a sale on other players. Once the ending is triggered, a
-short search compares purchases, relief and likely final card payments. The market policy
-checks compulsory commodity exposure and Famine risk. It never queries the unseen cards.
+The four rounds of joint training used proximal policy optimization. The weight
+on winning rose from 80% to 93%. Normalized finishing position supplied the
+rest of the reward. Tied winners split a win. A player eliminated by Chaos
+receives zero. Including the three earlier runs, training totaled 332,256
+complete games. The released policies use selected checkpoints. The token
+forecast's last training run used 5,754,834 public bid reveals. No human game
+records were used. Separate deals were set aside for evaluating the release.
+
+Opening bids are sealed. After the reveal, the city choice can use the prices paid
+by the other players. At five and six players, low rival bids leave more money
+for expansion. Expert favors Venice in these games and Barcelona in contested
+auctions. At four players, it takes Venice over Barcelona
+when two rivals paid $3 each and the third paid $4–6. At five and six players, it also
+favors Venice over Barcelona when all but one rival paid at most $4.
+At four or five players, a late pick between Paris and Genoa goes to
+Paris when both Venice and Barcelona are taken. At six, when all three
+Mediterranean capitals are taken, it favors Hamburg over Paris. The opening
+model ranks other available cities.
+
+When buying tokens, Expert estimates its chance of moving before the leader and
+the other rivals. It weighs this against the size of its expansion pool and the
+cash left for purchases. Expert is more willing to pay cash to avoid misery
+at a larger table or when other players paid little for their capitals.
+The expansion policy uses ownership, reach and a learned vector for each province.
+The card policy considers how a commodity sale or event affects the other players.
+It can hold Enlightened Ruler until the last epoch, then pair it with a harmful
+event or use it for protection during Final Card Play. It can save Armor or
+Stirrups until more markets are contested unless an early war or newer weapons
+make it worth playing immediately.
+
+Expert can pay cash for stabilization to keep misery down. It searches alternative
+purchases if a move or the following stabilization bill would cause Chaos.
+When close to elimination, it also checks whether an outstanding event could
+cause Chaos after affordable relief. It uses public discards to rule out events.
+When the last round is near, the search also compares advance discounts, relief
+and likely payments during Final Card Play. During the last expansion it checks
+commodity exposure and Famine risk. It estimates what cards might remain from
+public discards and its own hand.
 
 [ExpertNetwork](../ai/src/jvmMain/kotlin/dev/aragos/aor/ai/ExpertNetwork.kt)
 checks the size, SHA-256 and finiteness of each model on first use. The six
-[resources](../ai/src/jvmMain/resources/automata/aor-expert-preview/) contain 159,276
+[resources](../ai/src/jvmMain/resources/automata/aor-expert-1/) contain 159,276
 little-endian float32 parameters in 637,104 bytes. Inference state is local to each
-decision. Expert samples the sealed opening bid using the saved seat and decision seed. Its other neural decisions take the highest-scoring legal alternative.
+decision. The auction uses a seeded draw so the same decision can be replayed.
+The other networks propose the highest-scoring legal alternative.
 
 A resolved choice is sent to the worker as a single-candidate observation. The server
 checks the choice against the menu. The usual lease, agreement priority, command
 validation and replay rules still apply. A null policy result delegates to December 26
 Hard at three and six players or December 23 Hard at four and five. This fallback,
 the trained weights and their input encodings belong to the recorded Expert version.
-Future policies need a new version and must keep previous assignments playable.
+The saved preview version, `aor-expert-preview`, uses its original six checkpoints.
+Both versions load lazily. The server and worker recognize either version on existing
+seats. Only `aor-expert-1` is available for new assignments. Future policies need a
+new version and must keep previous assignments playable.
 The [paired match runner](contributing.md#expert-matches) uses the same server projection.
 
 

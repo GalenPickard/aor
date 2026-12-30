@@ -15,8 +15,9 @@ Hosted play uses Firebase and PostgreSQL, with a target of hundreds of games per
 $25/month; production measurements must establish capacity. An existing Squarespace subdomain can
 serve the app. [Deployment](deployment.md) owns operations; [follow-ups](follow-ups.md) owns launch checks.
 
-New online games require 3–6 registered humans. Local games offer Easy/Normal/Hard automated seats,
-run by one worker in the creator's browser; they pause without a host. The host can inspect bot hands
-and modify policy, so this mode is for solo/trusted casual play. Existing saves retain controllers.
+New local and online games have 3–6 seats, with at least one human. Online human players
+must register. The creator can add Hard or Expert opponents if enabled. Automated seats pause
+when the creator is away. The creator’s browser can inspect bot hands and submit different legal
+moves, so this mode is for solo or trusted casual play. Existing saves retain their controllers.
 Purchase and Buy Card support private activity-scoped plans. Future-phase scripts, midgame controller
 replacement, competitive bot hosting and fully offline authority remain deferred.

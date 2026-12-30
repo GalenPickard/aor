@@ -39,11 +39,19 @@ fun GameState.botDecision(
     val view = viewForDecision(seat)
     val baseline = BotObservations.from(view, legalChoices(seat), seat, choice, header.rulesVersion)
     val seed = bot.seed xor decisionId.hashCode()
-    val expert = bot.policyVersion == EXPERT_VERSION
+    val expert = ExpertPolicy.supports(bot.policyVersion)
     if (expert) {
         // A promised play can fall outside the bounded candidate list. A model choice cannot.
         val promised = agreementSeat?.let(BotAgreementDecisions::promisedPlay)
-        val command = promised ?: ExpertPolicy.choose(view, baseline, seed, publiclyDiscardedCards)
+        val command =
+            promised
+                ?: ExpertPolicy.choose(
+                    view,
+                    baseline,
+                    seed,
+                    publiclyDiscardedCards,
+                    bot.policyVersion,
+                )
         val candidate =
             baseline.candidates.find { it.command == command }
                 ?: promised?.let { BotCandidate(it, emptyMap()) }
@@ -63,7 +71,7 @@ fun GameState.botDecision(
                 decisionId,
                 submissionVersion,
                 resolved,
-                EXPERT_VERSION,
+                bot.policyVersion,
             )
         }
     }

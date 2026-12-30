@@ -172,6 +172,95 @@ class ExpertCardsTest {
         assertThat(command(withHidden("timber"))).isEqualTo(command(withHidden("war")))
     }
 
+    @Test
+    fun reservesProtectionWithoutBlockingUnrelatedCards() {
+        val game = position("religious-strife", "enlightened-ruler", "stirrups", "famine")
+        val obs = BotObservations.from(game, actor)
+        val view = game.viewForDecision(actor)
+        val play = "play held-enlightened-ruler"
+        val menu = checkNotNull(RulerTiming.options(view, obs, play))
+        val actions = menu.candidates.map { it.command }
+        assertThat(actions).containsExactly("pass", "play held-stirrups", "play held-famine")
+        assertThat(actions).contains(ExpertPolicy.finish(view, obs, emptySet(), play))
+        assertThat(ExpertPolicy.finish(view, obs, emptySet(), play, EXPERT_PREVIEW_VERSION))
+            .isEqualTo(play)
+    }
+
+    @Test
+    fun protectionCanBeUsedIfTheGameMightEndThisTurn() {
+        val game = position("enlightened-ruler", "religious-strife")
+        val obs = BotObservations.from(game, actor)
+        val view = game.viewForDecision(actor)
+        val play = "play held-enlightened-ruler"
+        assertThat(ExpertPolicy.finish(view, obs, emptySet(), play)).isEqualTo("pass")
+
+        val advanced =
+            view.players.map {
+                if (it.id == actor) it else it.copy(advances = AdvanceId.entries.take(23).toSet())
+            }
+        val lastTurns =
+            listOf(
+                view.copy(endingTriggered = true),
+                view.copy(stage = Stage.FINAL_CARD_PLAY),
+                view.copy(currentEpoch = 3, deckRemaining = 1),
+                view.copy(players = advanced),
+            )
+        for (last in lastTurns) {
+            assertThat(ExpertPolicy.finish(last, obs, emptySet(), play)).isEqualTo(play)
+        }
+        val forced = obs.copy(candidates = obs.candidates.filter { it.command != "pass" })
+        assertThat(ExpertPolicy.finish(view, forced, emptySet(), play)).isEqualTo(play)
+    }
+
+    @Test
+    fun usesProtectionForAHarmfulEventInTheLastEpoch() {
+        val game = position("mysticism-abounds", "enlightened-ruler")
+        val view = game.viewForDecision(actor)
+        val obs = BotObservations.from(game, actor)
+        val play = "play held-enlightened-ruler"
+        assertThat(ExpertPolicy.finish(view, obs, emptySet(), play)).isEqualTo("pass")
+        val late = view.copy(currentEpoch = 3, deckRemaining = 12)
+        assertThat(ExpertPolicy.finish(late, obs, emptySet(), play)).isEqualTo(play)
+    }
+
+    @Test
+    fun keepsEarlyArmsForContestedExpansionUnlessTheyAreUsefulNow() {
+        fun select(vararg cards: String, turn: Int = 1): String {
+            val game = position(*cards, turn = turn)
+            val obs = BotObservations.from(game, actor)
+            val view = game.viewForDecision(actor)
+            val proposed = "play held-${cards.first()}"
+            val action = checkNotNull(ExpertPolicy.finish(view, obs, emptySet(), proposed))
+            game.step(TextCodec.parseAction(action, game, actor))
+            return action
+        }
+
+        assertThat(select("armor")).isEqualTo("pass")
+        assertThat(select("stirrups", "armor", turn = 2)).isEqualTo("pass")
+        assertThat(select("armor", "war")).isEqualTo("play held-armor")
+        assertThat(select("armor", "long-bow")).isEqualTo("play held-armor")
+        assertThat(select("armor", turn = 3)).isEqualTo("play held-armor")
+    }
+
+    @Test
+    fun militaryHoldLeavesRulerDecisionsForcedCommandsAndThePreviewAlone() {
+        val game = position("armor", turn = 2)
+        val proposed = "play held-armor"
+        val view = game.viewForDecision(actor)
+        val obs = BotObservations.from(game, actor)
+        val forced = obs.copy(candidates = obs.candidates.filter { it.command != "pass" })
+        assertThat(ExpertPolicy.finish(view, forced, emptySet(), proposed)).isEqualTo(proposed)
+        assertThat(ExpertPolicy.finish(view, obs, emptySet(), proposed, EXPERT_PREVIEW_VERSION))
+            .isEqualTo(proposed)
+
+        val protected = position("armor", "enlightened-ruler", turn = 2)
+        val other = BotObservations.from(protected, actor)
+        assertThat(
+                ExpertPolicy.finish(protected.viewForDecision(actor), other, emptySet(), proposed)
+            )
+            .isEqualTo(proposed)
+    }
+
     private fun command(game: GameState): String {
         val input = BotObservations.from(game, actor)
         val selected = checkNotNull(ExpertCards.choose(game.viewForDecision(actor), input))

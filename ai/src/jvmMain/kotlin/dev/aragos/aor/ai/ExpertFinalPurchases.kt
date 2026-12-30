@@ -4,8 +4,10 @@ import dev.aragos.aor.AdvanceCategory
 import dev.aragos.aor.AdvanceData
 import dev.aragos.aor.AdvanceId
 import dev.aragos.aor.AdvancePurchases
+import dev.aragos.aor.CardCommand
 import dev.aragos.aor.CardEffectData
 import dev.aragos.aor.CardEffectSpec
+import dev.aragos.aor.CardLeaderRole
 import dev.aragos.aor.Commodity
 import dev.aragos.aor.CommodityData
 import dev.aragos.aor.Epoch
@@ -13,33 +15,162 @@ import dev.aragos.aor.EventId
 import dev.aragos.aor.GameView
 import dev.aragos.aor.HolyIndulgence
 import dev.aragos.aor.LeaderData
+import dev.aragos.aor.LeaderId
 import dev.aragos.aor.LeaderRules
 import dev.aragos.aor.MiseryRules
 import dev.aragos.aor.MiseryStep
 import dev.aragos.aor.PlayerEconomy
+import dev.aragos.aor.PlayerId
 import dev.aragos.aor.TurnCommand
+import java.util.EnumSet
 
 /**
- * Once the ending is certain, compare advance purchases, stabilization and misery relief. Expansion
+ * Near the end of the game, compare advance purchases, stabilization and misery relief. Expansion
  * and compulsory Final Card Play still follow. Estimate their effects from the current board, the
  * buyer's hand and public discards. Replan after each accepted purchase.
  */
 internal object ExpertFinalPurchases {
+    private val definitions = AdvanceId.entries.map(AdvanceData::definition)
+
     fun choose(
         view: GameView,
         observation: BotObservation,
         publicDiscards: Set<String>,
         ordinary: String?,
+        anticipateEnding: Boolean = false,
+        anticipateEvents: Boolean = false,
     ): String? {
-        if (!view.endingTriggered || ordinary?.startsWith("patronize ") == true) return ordinary
+        val planClaims = anticipateEnding && view.endingTriggered && view.effects.leaders.size >= 2
+        if (
+            ordinary?.startsWith("patronize ") == true &&
+                (!planClaims || view.patronageOffers.any { it.command == ordinary && it.cost == 0 })
+        )
+            return ordinary
+        if (!view.endingTriggered) {
+            if (
+                !anticipateEnding ||
+                    !observation.decision.startsWith("purchase-") ||
+                    observation.candidates.size < 2
+            )
+                return ordinary
+            if (!likelyLastRound(view)) {
+                if (
+                    observation.decision != "purchase-advances" ||
+                        !facesChaos(view, observation, ordinary, publicDiscards, anticipateEvents)
+                )
+                    return ordinary
+                // Before Final Card Play, hands need not be emptied and Ruler expires.
+                val forecast =
+                    view.copy(
+                        hand = emptyList(),
+                        effects = view.effects.copy(enlightenedRulers = emptySet()),
+                    )
+                return Plan(forecast, observation, publicDiscards)
+                    .choose(ordinary, planClaims = false)
+            }
+        }
+
         return when (observation.decision) {
             "purchase-advances",
             "purchase-stabilization",
             "purchase-relief" ->
                 observation.candidates.singleOrNull()?.command
-                    ?: Plan(view, observation, publicDiscards).choose(ordinary)
+                    ?: Plan(view, observation, publicDiscards).choose(ordinary, planClaims)
             else -> ordinary
         }
+    }
+
+    /**
+     * Stabilization can eliminate the buyer before tier or New World relief. Optionally plan for
+     * one unresolved event after all affordable relief and a possible loss in an ongoing War.
+     */
+    private fun facesChaos(
+        view: GameView,
+        observation: BotObservation,
+        ordinary: String?,
+        publicDiscards: Set<String>,
+        anticipateEvents: Boolean,
+    ): Boolean {
+        val me = view.players.single { it.id.value == observation.playerId }
+        val buy =
+            when {
+                ordinary == "pass" -> null
+                ordinary?.startsWith("buy-advance ") == true ->
+                    view.advanceOffers
+                        .firstOrNull { it.advance.letter == ordinary.last() }
+                        ?.priceBreakdown ?: return false
+                else -> return false
+            }
+        var step = buy?.miseryAfter ?: me.misery
+        val middle = AdvanceId.MIDDLE_CLASS in me.advances || buy?.advance == AdvanceId.MIDDLE_CLASS
+        val bill = PlayerEconomy.stabilizationCost(me.handCount, middle)
+        var cash = me.cash - (buy?.price ?: 0)
+        if (cash >= bill) cash -= bill.toInt() else step = MiseryRules.payDebt(step, bill)
+        if (step == MiseryStep.CHAOS) return true
+        if (!anticipateEvents) return false
+
+        val fighting = view.activeWar?.let { me.id == it.initiator || me.id == it.opponent } == true
+        val limit = MiseryStep.CHAOS.ordinal - if (fighting) 2 else 0
+        // With all five Commerce advances, Uprisings has the largest single effect.
+        if (step.ordinal + 5 < limit) return false
+
+        val owned = if (buy == null) me.advances else me.advances + buy.advance
+        val counts = categoryCounts(owned)
+        var credit =
+            view.reliefRatingAvailable +
+                (buy?.let { definitions[it.advance.ordinal].miseryRelief } ?: 0)
+        for (tier in 0 until counts.min()) {
+            val next = PlayerEconomy.reliefStep(step, credit, AdvanceId.ENLIGHTENMENT in owned)
+            if (next.cashCost > cash) break
+            cash -= next.cashCost
+            credit -= next.ratingSpent
+            step = next.to
+        }
+        if (AdvanceId.NEW_WORLD in owned) step = MiseryRules.shift(step, -1)
+        val margin = limit - step.ordinal
+        if (margin <= 0) return true
+
+        fun threatens(card: EventId, spaces: Int): Boolean =
+            spaces >= margin &&
+                card.cardId !in publicDiscards &&
+                Epoch.entries.any {
+                    it.ordinal < view.currentEpoch && card.cardId in view.rules.cardsForEpoch(it)
+                }
+
+        // Check the board only when grain could decide whether Famine reaches Chaos.
+        return threatens(EventId.MYSTICISM_ABOUNDS, 4 - counts[AdvanceCategory.SCIENCE.ordinal]) ||
+            threatens(EventId.REVOLUTIONARY_UPRISINGS, counts[AdvanceCategory.COMMERCE.ordinal]) ||
+            threatens(EventId.RELIGIOUS_STRIFE, counts[AdvanceCategory.RELIGION.ordinal]) ||
+            threatens(EventId.WAR, 2) ||
+            threatens(EventId.CIVIL_WAR, 1) ||
+            (threatens(EventId.FAMINE, 4) &&
+                grainShortfall(owned, marketCounts(view, me.id)[Commodity.GRAIN.ordinal]) >= margin)
+    }
+
+    private fun categoryCounts(owned: Set<AdvanceId>) =
+        IntArray(AdvanceCategory.entries.size).also { counts ->
+            for (id in owned) counts[definitions[id.ordinal].category.ordinal]++
+        }
+
+    private fun marketCounts(view: GameView, player: PlayerId) =
+        IntArray(Commodity.entries.size).also { counts ->
+            val mine = view.board.filter { it.marker?.owner == player }.map { it.id }.toSet()
+            for (plot in view.catalog?.provinces.orEmpty()) if (plot.id in mine) {
+                for (commodity in plot.commodities) counts[commodity.ordinal]++
+            }
+        }
+
+    private fun grainShortfall(owned: Set<AdvanceId>, grain: Int) =
+        maxOf(0, 4 - grain - if (AdvanceId.IMPROVED_AGRICULTURE in owned) 1 else 0)
+
+    /** Approximate one round of draws when the final deck or an advance track is nearly spent. */
+    internal fun likelyLastRound(view: GameView): Boolean {
+        val active = view.players.filter { it.misery != MiseryStep.CHAOS }
+        if (active.any { it.advances.size >= 24 }) return true
+        if (view.currentEpoch < 3) return false
+        val extra = active.count { AdvanceId.URBAN_ASCENDANCY in it.advances }
+        val draws = active.size + 1 + 0.67 * extra
+        return view.deckRemaining <= 1.15 * draws
     }
 
     private class Plan(
@@ -81,13 +212,7 @@ internal object ExpertFinalPurchases {
                 else -> 0.0
             }
 
-        private val markets =
-            IntArray(Commodity.entries.size).also { counts ->
-                val mine = view.board.filter { it.marker?.owner == me.id }.map { it.id }.toSet()
-                for (plot in view.catalog?.provinces.orEmpty()) if (plot.id in mine) {
-                    for (commodity in plot.commodities) counts[commodity.ordinal]++
-                }
-            }
+        private val markets = marketCounts(view, me.id)
         private val famine = chance(EventId.FAMINE)
         private val revolt = chance(EventId.REVOLUTIONARY_UPRISINGS)
         private val strife = chance(EventId.RELIGIOUS_STRIFE)
@@ -132,15 +257,11 @@ internal object ExpertFinalPurchases {
             private val middle = AdvanceId.MIDDLE_CLASS in owned
             private val income =
                 (me.income?.baseIncome ?: 0) + PlayerEconomy.middleClassIncomeBonus(middle)
-            private val counts =
-                IntArray(AdvanceCategory.entries.size).also { categories ->
-                    for (id in owned) categories[AdvanceData.definition(id).category.ordinal]++
-                }
+            private val counts = categoryCounts(owned)
             private val tiers = counts.min()
             private val abilities = bonus(owned)
-            private val agriculture = if (AdvanceId.IMPROVED_AGRICULTURE in owned) 1 else 0
             private val events =
-                maxOf(0, 4 - markets[Commodity.GRAIN.ordinal] - agriculture) * famine +
+                grainShortfall(owned, markets[Commodity.GRAIN.ordinal]) * famine +
                     (4 - counts[AdvanceCategory.SCIENCE.ordinal]) * mysticism +
                     counts[AdvanceCategory.RELIGION.ordinal] * strife +
                     counts[AdvanceCategory.COMMERCE.ordinal] * revolt +
@@ -194,7 +315,7 @@ internal object ExpertFinalPurchases {
             }
         }
 
-        fun choose(ordinary: String?): String? {
+        fun choose(ordinary: String?, planClaims: Boolean): String? {
             val menu = obs.candidates.map { it.command }.toSet()
             val here = Account(me.advances)
             if (obs.decision == "purchase-relief") {
@@ -209,7 +330,14 @@ internal object ExpertFinalPurchases {
             val payment = here.settle(me.cash, me.misery, view.reliefRatingAvailable)
             if (obs.decision == "purchase-stabilization")
                 return payment.first.takeIf { it in menu } ?: ordinary
-            return advances(ordinary, payment.second, menu)
+            // Retain the original purchase order for ties. Claims can change both the
+            // optimum and which paths survive the beam, so prefer the old plan when equal.
+            val preferred =
+                if (ordinary?.startsWith("patronize ") == true) ordinary
+                else advances(ordinary, payment.second, menu, emptyMap())
+            if (!planClaims) return preferred
+            val credits = claimCredits(menu) ?: return preferred
+            return advances(preferred, payment.second, menu, credits)
         }
 
         private data class Path(
@@ -220,10 +348,43 @@ internal object ExpertFinalPurchases {
             val points: Int,
             val first: String,
             val score: Double,
+            val claimed: Set<LeaderId> = emptySet(),
         )
 
+        private data class Claim(val id: LeaderId, val amount: Int, val fee: Int)
+
+        private fun claimCredits(menu: Set<String>): Map<AdvanceId, List<Claim>>? {
+            // A newly acquired Patronage works immediately. An exposed leader's one claim
+            // pays the owner once and authorizes every credit for the rest of Purchase.
+            val unclaimed =
+                view.effects.leaders.filter {
+                    it.role == CardLeaderRole.EXPOSED &&
+                        it.owner != me.id &&
+                        me.id !in it.patronageClaimants
+                }
+            if (unclaimed.isEmpty()) return null
+            return unclaimed
+                .filter {
+                    AdvanceId.PATRONAGE !in me.advances ||
+                        CardCommand.PatronizeLeader(it.leader).toText() in menu
+                }
+                .flatMap { played ->
+                    LeaderData.definition(played.leader).discounts.map { credit ->
+                        val amount =
+                            credit.amountFor(view.effects.crusadesPlayed, played.mongolEnhanced)
+                        credit.advance to Claim(played.leader, amount, played.protectionCash)
+                    }
+                }
+                .groupBy({ it.first }, { it.second })
+        }
+
         /** Try every legal first purchase. Search up to five deep, keeping eight distinct sets. */
-        private fun advances(ordinary: String?, stop: Double, menu: Set<String>): String? {
+        private fun advances(
+            ordinary: String?,
+            stop: Double,
+            menu: Set<String>,
+            credits: Map<AdvanceId, List<Claim>>,
+        ): String? {
             val quotes = view.advanceOffers.mapNotNull { it.priceBreakdown }
             val start =
                 Path(me.advances, me.cash, me.misery, view.reliefRatingAvailable, 0, "pass", stop)
@@ -235,44 +396,67 @@ internal object ExpertFinalPurchases {
                     val research =
                         AdvanceId.INSTITUTIONAL_RESEARCH in path.owned &&
                             AdvanceId.INSTITUTIONAL_RESEARCH !in me.advances
-                    val records =
-                        LeaderRules.writtenRecordBonus(path.owned) -
-                            LeaderRules.writtenRecordBonus(me.advances)
+                    val written = LeaderRules.writtenRecordBonus(path.owned)
+                    val records = written - LeaderRules.writtenRecordBonus(me.advances)
                     for (quote in quotes) {
-                        val def = AdvanceData.definition(quote.advance)
+                        val def = definitions[quote.advance.ordinal]
                         if (
                             def.id in path.owned ||
                                 def.category == view.effects.papalCategory ||
                                 !path.owned.containsAll(def.prerequisites)
                         )
                             continue
-                        val first =
-                            if (depth == 0) TurnCommand.BuyAdvance(def.letter).toText()
-                            else path.first
-                        if (first !in menu) continue
-                        // Category credits are frozen. Research and Written Record apply
-                        // immediately.
-                        val credit = AdvancePurchases.institutionalResearchCredit(def.id, research)
-                        val left =
-                            path.cash -
-                                maxOf(0, quote.price - credit - records * quote.leaders.size)
                         val step = MiseryRules.shift(path.misery, def.purchaseMisery)
-                        if (left < 0 || step == MiseryStep.CHAOS) continue
-                        val owned = path.owned + def.id
-                        val rating = path.rating + def.miseryRelief
-                        val points = path.points + def.cost
-                        val score = Account(owned).settle(left, step, rating).second + points
-                        val option = Path(owned, left, step, rating, points, first, score)
-                        val other = next[owned]
-                        if (
-                            other == null ||
-                                score > other.score ||
-                                score == other.score && first == ordinary
-                        ) {
-                            next[owned] = option
+                        if (step == MiseryStep.CHAOS) continue
+                        // Category credits are frozen. Research and Written Record apply now.
+                        val credit = AdvancePurchases.institutionalResearchCredit(def.id, research)
+                        val base = maxOf(0, quote.price - credit - records * quote.leaders.size)
+                        val possible =
+                            if (AdvanceId.PATRONAGE in path.owned && base > 0)
+                                credits[def.id].orEmpty()
+                            else emptyList()
+                        // Each advance appears on at most three leaders. Bundle claims with
+                        // their first use so they do not consume a level of purchase depth.
+                        variants@ for (mask in 0 until (1 shl possible.size)) {
+                            var first =
+                                if (depth == 0) TurnCommand.BuyAdvance(def.letter).toText()
+                                else path.first
+                            var authorized = path.claimed
+                            var fees = 0
+                            var price = base
+                            for (i in possible.indices) {
+                                val claim = possible[i]
+                                if (mask and (1 shl i) != 0) {
+                                    if (claim.id in authorized || claim.fee > path.cash - fees)
+                                        continue@variants
+                                    authorized = authorized + claim.id
+                                    fees += claim.fee
+                                    if (depth == 0)
+                                        first = CardCommand.PatronizeLeader(claim.id).toText()
+                                }
+                                if (claim.id in authorized) price -= claim.amount + written
+                            }
+                            if (first !in menu) continue
+                            val left = path.cash - fees - maxOf(0, price)
+                            if (left < 0) continue
+                            val owned = EnumSet.of(def.id).apply { addAll(path.owned) }
+                            val rating = path.rating + def.miseryRelief
+                            // A protection payment also raises one opponent's score.
+                            val points = path.points + def.cost - fees / maxOf(1, rivals.size)
+                            val score = Account(owned).settle(left, step, rating).second + points
+                            val option =
+                                Path(owned, left, step, rating, points, first, score, authorized)
+                            val other = next[owned]
+                            if (
+                                other == null ||
+                                    score > other.score ||
+                                    score == other.score && first == ordinary
+                            ) {
+                                next[owned] = option
+                            }
+                            if (score > best.score || score == best.score && first == ordinary)
+                                best = option
                         }
-                        if (score > best.score || score == best.score && first == ordinary)
-                            best = option
                     }
                 }
                 frontier =

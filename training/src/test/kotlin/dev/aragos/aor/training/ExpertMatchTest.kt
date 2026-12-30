@@ -5,6 +5,7 @@ import dev.aragos.aor.MapRule
 import dev.aragos.aor.RuleOptions
 import dev.aragos.aor.ai.BotModels
 import dev.aragos.aor.ai.CheckpointPolicy
+import dev.aragos.aor.ai.EXPERT_PREVIEW_VERSION
 import dev.aragos.aor.ai.EXPERT_VERSION
 import dev.aragos.aor.ai.ExpertPolicy
 import kotlin.test.Test
@@ -44,6 +45,36 @@ class ExpertMatchTest {
     }
 
     @Test
+    fun choosingAPreviewBaselineLeavesEveryOtherSeatAlone() {
+        val deal = ExpertMatch.Deal(TrainingConfiguration(5, RuleOptions()), 2)
+        val policy = CheckpointPolicy(BotModels.default, 5, market = true)
+        val hard = ExpertPolicy.fallbackVersion(5)
+        for (rivals in listOf("hard", "mixed", "expert", "preview")) {
+            val first = ExpertMatch.seats(deal, policy, rivals, "preview")
+            val second = ExpertMatch.seats(deal, policy, rivals, "expert")
+            for (phase in listOf("bid-capital", "expand")) {
+                assertThat(first[2].versionFor(phase)).isEqualTo(EXPERT_PREVIEW_VERSION)
+                assertThat(second[2].versionFor(phase)).isEqualTo(EXPERT_VERSION)
+                for (i in listOf(0, 1, 3, 4)) {
+                    val expected =
+                        when {
+                            rivals == "preview" -> EXPERT_PREVIEW_VERSION
+                            rivals == "expert" -> EXPERT_VERSION
+                            rivals == "mixed" && (i == 0 || i == 3) -> EXPERT_VERSION
+                            else -> hard
+                        }
+                    assertThat(first[i].versionFor(phase)).isEqualTo(expected)
+                    assertThat(second[i].versionFor(phase)).isEqualTo(expected)
+                }
+            }
+        }
+        for (seat in ExpertMatch.seats(deal, policy, "shared-opening", "hard")) {
+            assertThat(seat.versionFor("bid-capital")).isEqualTo(EXPERT_VERSION)
+            assertThat(seat.versionFor("expand")).isEqualTo(hard)
+        }
+    }
+
+    @Test
     fun mixedControllersRepeatDecisionsAndTheirFullGameReplays() {
         for (count in 3..6) {
             val rules = RuleOptions(map = MapRule.entries[count % 2], drawThreeKeepTwo = true)
@@ -52,7 +83,11 @@ class ExpertMatchTest {
             val seats =
                 List(count) { index ->
                     val version =
-                        if (index % 2 == 0) EXPERT_VERSION else ExpertPolicy.fallbackVersion(count)
+                        when (index % 3) {
+                            0 -> EXPERT_VERSION
+                            1 -> ExpertPolicy.fallbackVersion(count)
+                            else -> EXPERT_PREVIEW_VERSION
+                        }
                     PublishedSeat(version, checkpoint)
                 }
             val first = Simulation().play(setup, 13066, seats, verifyReplay = true)

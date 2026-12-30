@@ -25,20 +25,24 @@ private val questions =
 
 /** One policy for initiative, competitions and optional payments. */
 internal object ExpertResponses {
-    private val network by lazy {
-        ExpertNetwork.load(
+    private val network =
+        ExpertCheckpoint(
             "responses",
+            "ef6299fef46a763f6d3729db3e69190c426b2b3722e7427878600c7caed28e25",
             "af99e4d69de4f2843909f5124cc85149e94018f9d6e3251588746d1f0fb7ccfa",
             RESPONSE_INPUTS,
             64,
             RESPONSE_CHOICES,
         )
-    }
 
-    fun choose(view: GameView, observation: BotObservation): String? {
+    fun choose(
+        view: GameView,
+        observation: BotObservation,
+        version: String = EXPERT_VERSION,
+    ): String? {
         if (observation.decision !in questions) return null
         return observation.candidates.singleOrNull()?.command
-            ?: Responses(view, observation).select(network)
+            ?: Responses(view, observation).select(network[version])
     }
 }
 

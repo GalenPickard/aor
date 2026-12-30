@@ -7,6 +7,7 @@ import dev.aragos.aor.RULES_VERSION
 import dev.aragos.aor.RuleOptions
 import dev.aragos.aor.ai.BotModels
 import dev.aragos.aor.ai.CheckpointPolicy
+import dev.aragos.aor.ai.EXPERT_PREVIEW_VERSION
 import dev.aragos.aor.ai.EXPERT_VERSION
 import dev.aragos.aor.ai.ExpertPolicy
 import dev.aragos.aor.ai.MarketProfile
@@ -18,8 +19,9 @@ import java.util.concurrent.Executors
 import kotlin.math.sqrt
 
 /**
- * Paired matches against the December Hard controllers. Each seed yields two complete games. The
- * focal seat is the only assignment that changes. No private cards enter the report.
+ * Paired matches against the December Hard controllers or the original Expert preview. Each seed
+ * yields two complete games. The focal seat is the only assignment that changes. No private cards
+ * enter the report.
  */
 object ExpertMatch {
     internal data class Deal(val setup: TrainingConfiguration, val focal: Int)
@@ -97,34 +99,56 @@ object ExpertMatch {
         )
     }
 
-    private data class Result(val hard: Double, val expert: Double, val row: String)
+    private data class Result(val control: Double, val expert: Double, val row: String)
 
-    private fun match(deal: Deal, seed: Int, rivals: String, policy: CheckpointPolicy): Result {
+    private fun SimulatedGame.seatScores(): String =
+        scores.joinToString("/") { it.total?.toString() ?: "CHAOS" }
+
+    /** Change only the focal seat between the two games. */
+    internal fun seats(
+        deal: Deal,
+        policy: CheckpointPolicy,
+        rivals: String,
+        focal: String,
+    ): List<PublishedSeat> {
+        val count = deal.setup.playerCount
+        val hardVersion = ExpertPolicy.fallbackVersion(count)
+        // In shared-opening games all seats use Expert to return, bid and choose capitals.
+        val opening = if (rivals == "shared-opening") EXPERT_VERSION else hardVersion
+        val hard = PublishedSeat(hardVersion, policy, opening)
+        val expert = PublishedSeat(EXPERT_VERSION, policy)
+        val preview = PublishedSeat(EXPERT_PREVIEW_VERSION, policy)
+        val own =
+            when (focal) {
+                "hard" -> hard
+                "preview" -> preview
+                "expert" -> expert
+                else -> error("Unknown focal policy $focal")
+            }
+        return List(count) { seat ->
+            when {
+                seat == deal.focal -> own
+                rivals == "preview" -> preview
+                rivals == "expert" -> expert
+                rivals == "mixed" && (seat - deal.focal + count) % count % 2 == 1 -> expert
+                else -> hard
+            }
+        }
+    }
+
+    private fun match(
+        deal: Deal,
+        seed: Int,
+        rivals: String,
+        baseline: String,
+        policy: CheckpointPolicy,
+    ): Result {
         val count = deal.setup.playerCount
         val focal = deal.focal
-        val hardVersion = ExpertPolicy.fallbackVersion(count)
-        // In the shared-opening arm both tables deal, return, bid and choose capitals identically.
-        val hard =
-            PublishedSeat(
-                hardVersion,
-                policy,
-                if (rivals == "shared-opening") EXPERT_VERSION else hardVersion,
-            )
-        val expert = PublishedSeat(EXPERT_VERSION, policy)
-        fun play(own: PublishedSeat): SimulatedGame {
-            val seats =
-                List(count) { seat ->
-                    when {
-                        seat == focal -> own
-                        rivals == "expert" -> expert
-                        rivals == "mixed" && (seat - focal + count) % count % 2 == 1 -> expert
-                        else -> hard
-                    }
-                }
-            return Simulation().play(deal.setup, seed, seats)
-        }
-        val control = play(hard)
-        val candidate = play(expert)
+        fun play(own: String): SimulatedGame =
+            Simulation().play(deal.setup, seed, seats(deal, policy, rivals, own))
+        val control = play(baseline)
+        val candidate = play("expert")
         val row =
             listOf(
                     seed,
@@ -139,6 +163,8 @@ object ExpertMatch {
                     candidate.rankReward(focal),
                     control.scores[focal].total ?: "CHAOS",
                     candidate.scores[focal].total ?: "CHAOS",
+                    control.seatScores(),
+                    candidate.seatScores(),
                 )
                 .joinToString("\t")
         return Result(control.winShare(focal), candidate.winShare(focal), row)
@@ -146,8 +172,8 @@ object ExpertMatch {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size <= 5) {
-            "Arguments are firstSeed pairs workers [hard|mixed|expert|shared-opening] [all|basic]"
+        require(args.size <= 6) {
+            "Arguments are firstSeed pairs workers [hard|mixed|expert|shared-opening|preview] [all|basic] [hard|preview]"
         }
         val first = args.getOrNull(0)?.toInt() ?: 10_000_000
         val n = args.getOrNull(1)?.toInt() ?: 16
@@ -156,15 +182,20 @@ object ExpertMatch {
         val rules = args.getOrNull(4) ?: "all"
         require(n > 0 && workers in 1..64 && first >= 0 && first <= Int.MAX_VALUE - n)
         require(
-            rivals in setOf("hard", "mixed", "expert", "shared-opening") &&
+            rivals in setOf("hard", "mixed", "expert", "shared-opening", "preview") &&
                 rules in setOf("all", "basic")
         )
+        val baseline = args.getOrNull(5) ?: if (rivals == "preview") "preview" else "hard"
+        require(baseline in setOf("hard", "preview"))
+        require(rivals != "shared-opening" || baseline == "hard") {
+            "Shared openings compare Expert against Hard"
+        }
         val schedule = deals(allRules = rules == "all")
         val checkpoints = (3..6).associateWith(::checkpoint)
         println(
-            "seed\tplayers\tsetup\tdrawThree\tseat\trivals\thardWin\texpertWin\thardRank\texpertRank\thardScore\texpertScore"
+            "seed\tplayers\tsetup\tdrawThree\tseat\trivals\t${baseline}Win\texpertWin\t${baseline}Rank\texpertRank\t${baseline}Score\texpertScore\t${baseline}Scores\texpertScores"
         )
-        var hard = 0.0
+        var referenceWins = 0.0
         var expert = 0.0
         var squared = 0.0
         val pool = Executors.newFixedThreadPool(workers)
@@ -178,6 +209,7 @@ object ExpertMatch {
                                 deal,
                                 first + index,
                                 rivals,
+                                baseline,
                                 checkpoints.getValue(deal.setup.playerCount),
                             )
                         }
@@ -185,25 +217,26 @@ object ExpertMatch {
                     .forEach {
                         val result = it.get()
                         println(result.row)
-                        hard += result.hard
+                        referenceWins += result.control
                         expert += result.expert
-                        val delta = result.expert - result.hard
+                        val delta = result.expert - result.control
                         squared += delta * delta
                     }
             }
         } finally {
             pool.shutdownNow()
         }
-        val delta = (expert - hard) / n
+        val delta = (expert - referenceWins) / n
         val error =
             if (n > 1) 1.96 * sqrt(((squared / n - delta * delta) / (n - 1)).coerceAtLeast(0.0))
             else Double.NaN
         System.err.printf(
             java.util.Locale.ROOT,
-            "%d pairs versus %s. Hard %.2f%%, Expert %.2f%%, change %+.2f percentage points.%n",
+            "%d pairs versus %s. %s %.2f%%, Expert %.2f%%, change %+.2f percentage points.%n",
             n,
             rivals,
-            100 * hard / n,
+            if (baseline == "preview") "Preview" else "Hard",
+            100 * referenceWins / n,
             100 * expert / n,
             100 * delta,
         )

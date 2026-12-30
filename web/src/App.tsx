@@ -19,6 +19,7 @@ import {gameFavicon, setTurnFavicon} from './favicon';
 import {startPolling} from './polling';
 import {AutomatedOpponents, type BotSetup} from './AutomatedOpponents';
 import {useBotAutomation} from './ai/useBotAutomation';
+import {expertVersion} from './ai/hardCheckpoints';
 import './app.css';
 
 const HostedApp = lazy(() => import('./HostedApp'));
@@ -28,9 +29,12 @@ function isAccessFailure(code: string) {
     return ['UNAUTHORIZED', 'GAME_MEMBERSHIP_REQUIRED', 'REGISTRATION_REQUIRED', 'EMAIL_NOT_VERIFIED', 'GAME_NOT_FOUND'].includes(code);
 }
 
+const sampleNames = 'Alice\nBob\nCarol';
+
 function CreateGame({automata}: {automata: AutomataConfig}) {
+    const nameInput = useRef<HTMLInputElement>(null);
     const [name, setName] = useState('');
-    const [names, setNames] = useState('Alice\nBob\nCarol');
+    const [names, setNames] = useState(sampleNames);
     const [bots, setBots] = useState<BotSetup[]>([]);
     const botCount = bots.length;
     const [pauseAfterPhase, setPauseAfterPhase] = useState(false);
@@ -40,6 +44,15 @@ function CreateGame({automata}: {automata: AutomataConfig}) {
     const [created, setCreated] = useState<CreatedGame | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const canSetUpSolo = automata.expertAutomataVersion === expertVersion && !botCount
+        && (names === sampleNames || humanNames.length <= 1);
+    function setUpSolo() {
+        if (!name.trim()) setName(t('create.soloName'));
+        if (names === sampleNames || !humanNames.length) setNames(t('game.player'));
+        setBots([{policy: 'expert'}, {policy: 'expert'}]);
+        setError('');
+        nameInput.current?.focus();
+    }
     async function create(event: FormEvent<HTMLFormElement>) {
         event.preventDefault(); setBusy(true); setError('');
         try {
@@ -62,8 +75,10 @@ function CreateGame({automata}: {automata: AutomataConfig}) {
                 <button className="secondary" onClick={() => setCreated(null)}>{t('links.new')}</button>
             </> : <form onSubmit={create}>
                 <h2>{t('create.title')}</h2><p className="muted">{t('create.description')}</p>
+                {canSetUpSolo && <p><button type="button" className="secondary" disabled={busy}
+                    onClick={setUpSolo}>{t('create.soloExpert')}</button></p>}
                 <label htmlFor="game-name">{t('create.gameName')}</label>
-                <input id="game-name" value={name} onChange={event => setName(event.target.value)} maxLength={80} required disabled={busy}/>
+                <input id="game-name" ref={nameInput} value={name} onChange={event => setName(event.target.value)} maxLength={80} required disabled={busy}/>
                 <label htmlFor="names">{t('create.players')}</label>
                 <textarea id="names" rows={6} value={names} onChange={event => setNames(event.target.value)} required/>
                 <AutomatedOpponents bots={bots} onChange={setBots}

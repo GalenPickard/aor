@@ -30,10 +30,24 @@ class ExpertMarketsTest {
     }
 
     @Test
+    fun theOriginalPreviewKeepsItsChoiceOfCommodity() {
+        val offers = arrayOf("place 2 granada", "place 2 valencia", "pass")
+        assertThat(choose(position(2, "metal"), *offers, version = EXPERT_PREVIEW_VERSION))
+            .isEqualTo("place 2 granada")
+        assertThat(choose(position(2, "silk"), *offers, version = EXPERT_PREVIEW_VERSION))
+            .isEqualTo("place 2 valencia")
+    }
+
+    @Test
     fun theCardInHandCanChangeTheDestination() {
         val offers = arrayOf("place 2 granada", "place 2 valencia", "pass")
-        assertThat(choose(position(2, "metal"), *offers)).isEqualTo("place 2 granada")
-        assertThat(choose(position(2, "silk"), *offers)).isEqualTo("place 2 valencia")
+        // Valencia would add to an existing Silk market. Only the card in hand changes.
+        fun market(card: String): GameState {
+            val state = position(2, card)
+            return state.copy(board = state.board.placeMarker(ProvinceId("salonika"), seat).board)
+        }
+        assertThat(choose(market("metal"), *offers)).isEqualTo("place 2 granada")
+        assertThat(choose(market("silk"), *offers)).isEqualTo("place 2 valencia")
     }
 
     @Test
@@ -144,7 +158,11 @@ class ExpertMarketsTest {
     }
 
     /** Restrict a real projection to the legal offers under comparison. */
-    private fun choose(state: GameState, vararg offered: String): String {
+    private fun choose(
+        state: GameState,
+        vararg offered: String,
+        version: String = EXPERT_VERSION,
+    ): String {
         val view = state.viewForDecision(seat)
         val obs = BotObservations.from(state, seat)
         val candidates = obs.candidates.filter { it.command in offered }
@@ -156,7 +174,8 @@ class ExpertMarketsTest {
                 expansionPlanning =
                     planning.copy(steps = planning.steps.filterKeys { it in offered }),
             )
-        val move = checkNotNull(ExpertExpansion.choose(view, menu, state.publiclyDiscardedCards))
+        val move =
+            checkNotNull(ExpertExpansion.choose(view, menu, state.publiclyDiscardedCards, version))
         assertThat(offered.toList()).contains(move)
         return move
     }

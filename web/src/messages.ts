@@ -805,6 +805,8 @@ export const en: Record<string, string> = {
     "reference.payoutBoxes": "{commodity} payout boxes",
     'app.title': 'AoR', 'app.subtitle': 'Age of Renaissance',
     'create.title': 'Gather your players', 'create.description': "Set up a game for 3–6 human or automated players.",
+    'create.soloExpert': 'Set up solo play against two Experts',
+    'create.soloName': 'Solo against two Experts',
     'create.gameName': 'Game name',
     'create.players': 'Human player names, one per line', 'create.submit': 'Create game', 'create.threeEpochs': 'Three epochs · standard rules by default',
     'links.title': 'Your table is ready', 'links.description': "Share each private link only with its player. Save your own link to return to the game.",

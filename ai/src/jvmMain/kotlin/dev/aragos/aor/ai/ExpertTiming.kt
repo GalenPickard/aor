@@ -7,6 +7,7 @@ import dev.aragos.aor.CardEffectSpec
 import dev.aragos.aor.CardKind
 import dev.aragos.aor.Commodity
 import dev.aragos.aor.CommodityAdjustment
+import dev.aragos.aor.EventId
 import dev.aragos.aor.GameView
 import dev.aragos.aor.MapRule
 import dev.aragos.aor.MiseryStep
@@ -22,20 +23,118 @@ private const val PLAY_FEATURES = 80
 
 /** Choose when to play each card. The compulsory final round has its own scoring. */
 internal object ExpertTiming {
-    private val policy by lazy {
-        ExpertNetwork.load(
+    private val policy =
+        ExpertCheckpoint(
             "timing",
+            "96d527e7385ade80dfcbd803ffe19614cdb56726f843a75bbd73db41fa393396",
             "e5c92a9e86654a237bbfc49198e69f678099ab0e3eeeab0fa8553f6f394a339e",
             HAND_INPUTS,
             64,
             PLAY_FEATURES,
         )
+
+    /**
+     * Reconsider the other cards when saving protection or military advantages for a later turn.
+     */
+    internal fun reserve(
+        view: GameView,
+        observation: BotObservation,
+        proposed: String,
+    ): String {
+        val options =
+            RulerTiming.options(view, observation, proposed)
+                ?: reserveArms(view, observation, proposed)
+                ?: return proposed
+        return choose(view, options) ?: "pass"
     }
 
-    fun choose(view: GameView, observation: BotObservation): String? {
+    // Fewer markets are contested in the first two turns. Wait so the extra
+    // military strength and the advantage on tied rolls can affect more attacks.
+    private fun reserveArms(
+        view: GameView,
+        obs: BotObservation,
+        proposed: String,
+    ): BotObservation? {
+        if (
+            view.stage != Stage.PLAY_CARDS ||
+                obs.decision != "play-cards" ||
+                view.currentEpoch != 1 ||
+                (view.turnNumber ?: 0) !in 1..2 ||
+                view.endingTriggered ||
+                view.activeWar != null
+        )
+            return null
+        val retained = mutableSetOf<String>()
+        for (card in view.hand) {
+            when (card.definition.id) {
+                // Use the bonus for War and before new weapons make the old ones obsolete.
+                // Leave any simultaneous ruler decision to the protection policy.
+                EventId.WAR.cardId,
+                EventId.LONG_BOW.cardId,
+                EventId.GUNPOWDER.cardId,
+                EventId.ENLIGHTENED_RULER.cardId -> return null
+                EventId.ARMOR.cardId,
+                EventId.STIRRUPS.cardId -> retained.add("play ${card.reference}")
+            }
+        }
+        if (proposed !in retained || obs.candidates.none { it.command == "pass" }) return null
+        return obs.copy(candidates = obs.candidates.filterNot { it.command in retained })
+    }
+
+    fun choose(
+        view: GameView,
+        observation: BotObservation,
+        version: String = EXPERT_VERSION,
+    ): String? {
         if (observation.decision != "play-cards" || view.stage != Stage.PLAY_CARDS) return null
         return observation.candidates.singleOrNull()?.command
-            ?: CardTiming(view, observation).select(policy)
+            ?: CardTiming(view, observation).select(policy[version])
+    }
+}
+
+/** Save protection against compulsory events during Final Card Play. */
+internal object RulerTiming {
+    private val reserved =
+        setOf(
+            EventId.ENLIGHTENED_RULER.cardId,
+            EventId.MYSTICISM_ABOUNDS.cardId,
+            EventId.RELIGIOUS_STRIFE.cardId,
+            EventId.REVOLUTIONARY_UPRISINGS.cardId,
+        )
+
+    fun options(view: GameView, obs: BotObservation, ordinary: String?): BotObservation? {
+        if (view.stage != Stage.PLAY_CARDS || obs.decision != "play-cards" || view.endingTriggered)
+            return null
+        val ruler =
+            view.hand.firstOrNull { it.definition.id == EventId.ENLIGHTENED_RULER.cardId }
+                ?: return null
+        if (ordinary != "play ${ruler.reference}" || obs.candidates.none { it.command == "pass" })
+            return null
+
+        // Protection lasts through income and final card play. Optional draws can empty
+        // the last deck, and an opponent near 26 advances can end the game at purchase.
+        if (view.currentEpoch == 3 && view.deckRemaining <= (view.players.size + 1) / 2) return null
+        if (view.players.any { it.advances.size >= 23 }) return null
+
+        if (view.currentEpoch == 3) {
+            // Play the ruler with a damaging mass event while rivals can still lose ground.
+            val events = view.hand.filter { it.definition.id in reserved && it != ruler }
+            val attack =
+                view.cardOffers.any { offer ->
+                    events.any { it.reference == offer.reference } &&
+                        offer.choices.any { choice ->
+                            choice.miseryChanges.any {
+                                it.player.value != obs.playerId && it.fromValue != it.toValue
+                            }
+                        }
+                }
+            if (attack) return null
+        }
+
+        // Famine bypasses this protection. Leave it and all other tactical choices available.
+        val held =
+            view.hand.filter { it.definition.id in reserved }.map { "card.${it.reference}" }.toSet()
+        return obs.copy(candidates = obs.candidates.filterNot { it.group in held })
     }
 }
 

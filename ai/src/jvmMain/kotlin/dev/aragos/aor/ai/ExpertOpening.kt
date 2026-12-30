@@ -18,23 +18,72 @@ private const val BID_TEMPERATURE = 0.65
 
 /** Joint draw-three return, auction and starting city policy. */
 internal object ExpertOpening {
-    private val network by lazy {
-        ExpertNetwork.load(
+    private val network =
+        ExpertCheckpoint(
             "opening",
+            "dc71bdb83ee1c910683ab610d482d5087728b6cca26d7a1c2bd07f5e798de8c7",
             "280729c5baff6efcc0fcacb62be76ab15fa4f03e2c1fbd007c706f65ccc8526d",
             SETUP_INPUTS,
             64,
             SETUP_CHOICES,
         )
+
+    /** Resolve city preferences after the sealed opening auction. */
+    internal fun draftCity(view: GameView, observation: BotObservation): String? {
+        val count = view.players.size
+        if (
+            observation.decision != "choose-capital" ||
+                count !in 4..6 ||
+                view.revealedBids.size != count
+        )
+            return null
+
+        // Cheap rival bids leave larger expansion pools. In a crowded field Venice
+        // did better in those games. Barcelona did better in contested auctions.
+        val prices = view.revealedBids.filterKeys { it.value != observation.playerId }.values
+        val cheap = prices.all { it <= 8 }
+        val available = observation.candidates.mapTo(mutableSetOf()) { it.command }
+        fun city(name: String): String? =
+            Command.ChooseCapital(name).toText().takeIf { it in available }
+        val venice = city("venice")
+        if (count >= 5 && cheap && venice != null) return venice
+        val barcelona = city("barcelona")
+        if (barcelona != null) {
+            val oneRival =
+                when (count) {
+                    4 -> prices.count { it == 3 } == 2 && prices.any { it in 4..6 }
+                    5,
+                    6 -> prices.count { it <= 4 } == count - 2
+                    else -> false
+                }
+            return if (oneRival && venice != null) venice else barcelona
+        }
+        val paris = city("paris")
+        if (count == 4 && !cheap && view.rules.map == MapRule.EUROPEAN && paris != null)
+            return paris
+        val genoa = city("genoa")
+        // Later in the draft, prefer Paris to Genoa at four or five players.
+        // At six, consider Hamburg once the Mediterranean capitals have gone.
+        if (count == 6) {
+            if (venice != null) return venice
+            if (genoa != null) return genoa
+            return if (paris != null) city("hamburg") else null
+        }
+        return if (venice == null && genoa != null) paris else null
     }
 
-    fun choose(view: GameView, observation: BotObservation, seed: Int): String? =
+    fun choose(
+        view: GameView,
+        observation: BotObservation,
+        seed: Int,
+        version: String = EXPERT_VERSION,
+    ): String? =
         when (observation.decision) {
             "bid-capital",
             "choose-capital",
             "return-card" ->
                 observation.candidates.singleOrNull()?.command
-                    ?: StartingHand(view, observation).select(network, seed)
+                    ?: StartingHand(view, observation).select(network[version], seed)
             else -> null
         }
 }

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import com.google.common.truth.Truth.assertThat
 import dev.aragos.aor.ai.BOT_POLICY_VERSION
 import dev.aragos.aor.ai.BotDifficulty
+import dev.aragos.aor.ai.EXPERT_PREVIEW_VERSION
+import dev.aragos.aor.ai.EXPERT_VERSION
 import dev.aragos.aor.ai.MARKET_BID_VERSION
 import dev.aragos.aor.ai.MarketBidPolicy
 import dev.aragos.aor.ai.PURCHASE_VERSION
@@ -69,20 +71,81 @@ class BotAutomationTest(private val postgres: Boolean) {
             assertThat(human.submitted).containsExactly(bidJob.seat).inOrder()
         }
 
+    @Test fun savedExpertSeatResumesWithTheSamePrivateCommand() = resumeStoredExpert(EXPERT_VERSION)
+
     @Test
-    fun savedExpertSeatResumesWithTheSamePrivateCommand() =
-        AutomationFixture(postgres, version = dev.aragos.aor.ai.EXPERT_VERSION).use { fixture ->
+    fun savedPreviewSeatResumesWithTheSamePrivateCommand() =
+        resumeStoredExpert(EXPERT_PREVIEW_VERSION)
+
+    private fun resumeStoredExpert(version: String) {
+        AutomationFixture(postgres, version = version).use { fixture ->
             val work = fixture.claim()
             val job = work.observations.single()
             val bid = job.observation.candidates.single().command
-            assertThat(job.policyVersion).isEqualTo(dev.aragos.aor.ai.EXPERT_VERSION)
+            assertThat(job.policyVersion).isEqualTo(version)
             assertThat(job.observation.decision).isEqualTo("bid-capital")
             assertThat(job.commandResponses).isNull()
-            assertThat(fixture.read(work.epoch).observations.single()).isEqualTo(job)
-            fixture.submit(work, job, bid)
-            assertThat(fixture.snapshot().submitted).contains(job.seat)
-            assertThat(fixture.snapshot().game.revealedBids).isEmpty()
+            val pending = fixture.submit(work, job, bid)
+
+            // Reopen the store and let a new browser claim the expired lease.
+            val restarted = fixture.reopened()
+            val gameId = fixture.game.gameId
+            val access = fixture.access()
+            val runner = UUID.randomUUID().toString()
+            val now = pending.leaseUntil + 1
+            val claimed =
+                BotAutomation.control(
+                    restarted,
+                    gameId,
+                    access,
+                    "claim",
+                    runner,
+                    pending.epoch,
+                    now,
+                )
+            val next = claimed.observations.single()
+            assertThat(claimed.epoch).isGreaterThan(pending.epoch)
+            assertThat(next).isEqualTo(pending.observations.single())
+            assertThat(next.seat).isNotEqualTo(job.seat)
+            assertThat(next.policyVersion).isEqualTo(version)
+            val nextBid = next.observation.candidates.single().command
+            BotAutomation.submit(
+                restarted,
+                gameId,
+                access,
+                runner,
+                claimed.epoch,
+                claimed.revision,
+                next.submissionVersion,
+                next.seat,
+                next.decisionId,
+                nextBid,
+                UUID.randomUUID().toString(),
+                now + 1,
+            )
+
+            val privateBids = restarted.get(gameId, access)
+            assertThat(privateBids.submitted).containsExactly(job.seat, next.seat)
+            assertThat(privateBids.game.revealedBids).isEmpty()
+            val revealed =
+                restarted.submit(
+                    gameId,
+                    access,
+                    privateBids.revision,
+                    "bid-capital 40",
+                    privateBids.submissionVersion,
+                )
+            assertThat(revealed.game.revealedBids)
+                .containsExactly(
+                    PlayerId("p1"),
+                    40,
+                    job.seat,
+                    bid.substringAfter(' ').toInt(),
+                    next.seat,
+                    nextBid.substringAfter(' ').toInt(),
+                )
         }
+    }
 
     @Test
     fun storedNovember20HardSeatCanResumeAndSubmitItsSealedBid() =
@@ -512,23 +575,37 @@ class BotAutomationTest(private val postgres: Boolean) {
         }
 
     @Test
-    fun hiddenHumanBidDoesNotChangeAnyBotObservation() =
-        AutomationFixture(postgres).use { fixture ->
-            val before = fixture.claim()
-            fixture.humanCommand("bid-capital 37")
+    fun hiddenHumanBidDoesNotChangeAnyBotObservation() {
+        val versions =
+            listOf(
+                BOT_POLICY_VERSION,
+                TACTICS_VERSION,
+                STRATEGY_VERSION,
+                EXPERT_PREVIEW_VERSION,
+                EXPERT_VERSION,
+            )
+        for (version in versions) {
+            val bots = if (version == STRATEGY_VERSION) 3 else 2
+            AutomationFixture(postgres, bots = bots, version = version).use { fixture ->
+                fun checkBid(before: BotWork, decision: String, amount: Int) {
+                    val job = before.observations.single()
+                    assertThat(job.policyVersion).isEqualTo(version)
+                    assertThat(job.observation.decision).isEqualTo(decision)
+                    for (bid in listOf(amount, 1)) {
+                        assertThat(fixture.humanCommand("$decision $bid").pendingBid).isEqualTo(bid)
+                        assertThat(fixture.read(before.epoch)).isEqualTo(before)
+                    }
+                    assertThat(fixture.humanCommand("withdraw-bid").pendingBid).isNull()
+                    assertThat(fixture.read(before.epoch)).isEqualTo(before)
+                }
 
-            val after =
-                BotAutomation.read(
-                    fixture.service,
-                    fixture.game.gameId,
-                    fixture.access(),
-                    fixture.runnerId,
-                    before.epoch,
-                    now = 1100,
-                )
-
-            assertThat(after.observations).isEqualTo(before.observations)
+                val opening = fixture.claim()
+                checkBid(opening, "bid-capital", 37)
+                fixture.prepareTokenPurchase()
+                checkBid(fixture.read(opening.epoch), "buy-tokens", 2)
+            }
         }
+    }
 
     @Test
     fun botPrivateSubmissionPreservesHumanReadValidator() =
