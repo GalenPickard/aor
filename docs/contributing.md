@@ -69,7 +69,9 @@ Use the [paired runner](../training/src/main/kotlin/dev/aragos/aor/training/Expe
 to measure Expert against the December 23 and 26 Hard policies used in the browser.
 It uses the production seat projection, hash-checked checkpoints, command adjustments,
 agreements and engine. Each seed runs two games, changing the focal seat from Hard to Expert.
-The two games start with the same shuffle. Later dice and draws can diverge as moves change.
+Both games use the same initial shuffle. Sealed auctions use a separate seed mixed from
+the deal, decision number and seat to avoid correlating different players’ bids with each
+other or with the shuffle. Later dice and draws can diverge as moves change.
 
 ```sh
 ./gradlew -q :training:expertMatch --args="60000000 1000 4 hard all" > matches.tsv

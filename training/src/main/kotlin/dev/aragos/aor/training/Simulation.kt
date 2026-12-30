@@ -27,6 +27,16 @@ import dev.aragos.aor.botDecision
 import java.util.concurrent.CancellationException
 import kotlin.random.Random
 
+/**
+ * Independent seat samples in a paired match. Related seeds give very correlated first draws from
+ * Kotlin Random. Use disjoint fields for game, step and seat and mix them before a policy samples.
+ * Chance still uses the original game seed.
+ */
+internal fun publishedDecisionSeed(gameSeed: Int, step: Int, seat: Int): Int {
+    val key = (gameSeed.toLong() shl 32) xor (step.toLong() shl 3) xor seat.toLong()
+    return java.util.SplittableRandom(key).nextInt()
+}
+
 /** A simulated policy has the same observation-only access as a browser-hosted opponent. */
 sealed interface SimulationSeat
 
@@ -169,7 +179,9 @@ class Simulation(private val maxDecisions: Int = 12000) {
                 val seat = players.indexOfFirst { it.id == actor }
                 val competitor = competitors[seat]
                 val promised = agreements.promisedPlay(actor)
-                val actionSeed = seed xor (step * 65537 + seat * 8191)
+                val actionSeed =
+                    if (competitor is PublishedSeat) publishedDecisionSeed(seed, step, seat)
+                    else seed xor (step * 65537 + seat * 8191)
                 val job =
                     if (competitor is PublishedSeat && promised == null) {
                         state.botDecision(

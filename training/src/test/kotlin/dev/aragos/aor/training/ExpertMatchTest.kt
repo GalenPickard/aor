@@ -25,6 +25,25 @@ class ExpertMatchTest {
     }
 
     @Test
+    fun sealedAuctionSamplesAreIndependentAcrossSeatsAndFromTheDeal() {
+        for (step in listOf(0, 6)) {
+            val draws =
+                Array(7) { seat ->
+                    BooleanArray(4096) { index ->
+                        val deal = 28343000 + index
+                        val seed = if (seat == 6) deal else publishedDecisionSeed(deal, step, seat)
+                        kotlin.random.Random(seed).nextDouble() < 0.5
+                    }
+                }
+            for (a in draws.indices) for (b in 0 until a) {
+                val matches = draws[a].indices.count { draws[a][it] == draws[b][it] }
+                assertThat(matches).isAtLeast(1884)
+                assertThat(matches).isAtMost(2212)
+            }
+        }
+    }
+
+    @Test
     fun mixedControllersRepeatDecisionsAndTheirFullGameReplays() {
         for (count in 3..6) {
             val rules = RuleOptions(map = MapRule.entries[count % 2], drawThreeKeepTwo = true)

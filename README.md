@@ -5,7 +5,7 @@ and persistence, React table, and experimental automated opponents.
 
 ## Play the Expert preview
 
-This branch contains a frozen development build of Expert. It was trained on full
+This branch contains a preview of Expert. It was trained on full
 games against Hard, earlier opponents and other copies of itself. You can play against
 it using one terminal, JDK 21 and Node 24.12 or later with npm. No model service or GPU is required.
 
@@ -17,12 +17,14 @@ cd aor-expert
 
 1. Open [the local table](http://127.0.0.1:19876/) and create a game.
 2. Add two automated opponents. Choose **Expert** for both and start the game.
-3. Keep the creator’s table tab and terminal open while playing. More opponents,
+3. Bookmark the full private player link, including everything after `#`. Anyone with
+   this link can take your seat.
+4. Keep the creator’s table tab and terminal open while playing. More opponents,
    Hard seats and additional humans are optional.
 
 The launcher builds the site and runs a single local game server. This address
 works only on the computer running it. Use Control-C to stop. Run the script again
-to resume, using the same browser or your saved private player link. Preview saves
+to resume and open your saved private player link. Preview saves
 are isolated in `.aor-data/expert-preview`. You can change the port with
 `AOR_HTTP_PORT=19877 ./scripts/play-expert.sh`.
 
