@@ -36,7 +36,7 @@ dependencies {
 
 tasks.register<JavaExec>("expertMatch") {
     group = "verification"
-    description = "Compare Expert and Hard on paired complete games with the live controllers."
+    description = "Compare Expert to Hard or the first Expert in paired complete games."
     workingDir(rootProject.projectDir)
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass.set("dev.aragos.aor.training.ExpertMatch")

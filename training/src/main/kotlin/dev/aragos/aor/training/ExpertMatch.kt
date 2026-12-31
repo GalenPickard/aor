@@ -20,11 +20,15 @@ import kotlin.math.sqrt
 
 /**
  * Paired matches against the December Hard controllers or the original Expert preview. Each seed
- * yields two complete games. The focal seat is the only assignment that changes. No private cards
+ * yields two complete games. Change one seat, or swap the two Experts in a duel. No private cards
  * enter the report.
  */
 object ExpertMatch {
-    internal data class Deal(val setup: TrainingConfiguration, val focal: Int)
+    internal data class Deal(
+        val setup: TrainingConfiguration,
+        val focal: Int,
+        val opponent: Int? = null,
+    )
 
     internal fun deals(allRules: Boolean): List<Deal> {
         val options =
@@ -44,6 +48,20 @@ object ExpertMatch {
                 for ((index, setup) in options.withIndex()) {
                     if (rotation < setup.playerCount) {
                         add(Deal(setup, (rotation + index / 8) % setup.playerCount))
+                    }
+                }
+            }
+        }
+    }
+
+    /** One deal per unordered pair of seats. Play both assignments from the same shuffle. */
+    internal fun duels(allRules: Boolean): List<Deal> {
+        val setups = deals(allRules).map { it.setup }.distinct()
+        return buildList {
+            for (left in 0..4) {
+                for (right in (left + 1)..5) {
+                    for (setup in setups) {
+                        if (right < setup.playerCount) add(Deal(setup, left, right))
                     }
                 }
             }
@@ -101,10 +119,10 @@ object ExpertMatch {
 
     private data class Result(val control: Double, val expert: Double, val row: String)
 
-    private fun SimulatedGame.seatScores(): String =
-        scores.joinToString("/") { it.total?.toString() ?: "CHAOS" }
+    private fun SimulatedGame.seatScores(separator: String = "/"): String =
+        scores.joinToString(separator) { it.total?.toString() ?: "CHAOS" }
 
-    /** Change only the focal seat between the two games. */
+    /** Duels swap the two Experts. All other comparisons change only the focal seat. */
     internal fun seats(
         deal: Deal,
         policy: CheckpointPolicy,
@@ -128,6 +146,7 @@ object ExpertMatch {
         return List(count) { seat ->
             when {
                 seat == deal.focal -> own
+                seat == deal.opponent -> if (focal == "expert") preview else expert
                 rivals == "preview" -> preview
                 rivals == "expert" -> expert
                 rivals == "mixed" && (seat - deal.focal + count) % count % 2 == 1 -> expert
@@ -149,6 +168,29 @@ object ExpertMatch {
             Simulation().play(deal.setup, seed, seats(deal, policy, rivals, own))
         val control = play(baseline)
         val candidate = play("expert")
+        val other = deal.opponent
+        if (other != null) {
+            fun SimulatedGame.duelRow(expert: Int, preview: Int): String =
+                listOf(
+                        seed,
+                        count,
+                        deal.setup.id,
+                        deal.setup.rules.drawThreeKeepTwo,
+                        expert + 1,
+                        preview + 1,
+                        ExpertPolicy.fallbackVersion(count),
+                        seatScores(","),
+                        scores.indices.joinToString(",") { winShare(it).toString() },
+                        scores.indices.joinToString(",") { rankReward(it).toString() },
+                    )
+                    .joinToString("\t")
+            // Average each policy's two outcomes before computing the interval across deals.
+            return Result(
+                (control.winShare(focal) + candidate.winShare(other)) / 2,
+                (candidate.winShare(focal) + control.winShare(other)) / 2,
+                candidate.duelRow(focal, other) + "\n" + control.duelRow(other, focal),
+            )
+        }
         val row =
             listOf(
                     seed,
@@ -173,7 +215,7 @@ object ExpertMatch {
     @JvmStatic
     fun main(args: Array<String>) {
         require(args.size <= 6) {
-            "Arguments are firstSeed pairs workers [hard|mixed|expert|shared-opening|preview] [all|basic] [hard|preview]"
+            "Arguments are firstSeed pairs workers [hard|mixed|expert|shared-opening|preview|duel] [all|basic] [hard|preview]"
         }
         val first = args.getOrNull(0)?.toInt() ?: 10_000_000
         val n = args.getOrNull(1)?.toInt() ?: 16
@@ -182,18 +224,23 @@ object ExpertMatch {
         val rules = args.getOrNull(4) ?: "all"
         require(n > 0 && workers in 1..64 && first >= 0 && first <= Int.MAX_VALUE - n)
         require(
-            rivals in setOf("hard", "mixed", "expert", "shared-opening", "preview") &&
+            rivals in setOf("hard", "mixed", "expert", "shared-opening", "preview", "duel") &&
                 rules in setOf("all", "basic")
         )
-        val baseline = args.getOrNull(5) ?: if (rivals == "preview") "preview" else "hard"
+        val duel = rivals == "duel"
+        val baseline = args.getOrNull(5) ?: if (rivals == "preview" || duel) "preview" else "hard"
+        require(!duel || baseline == "preview") { "Duels compare the two Experts" }
         require(baseline in setOf("hard", "preview"))
         require(rivals != "shared-opening" || baseline == "hard") {
             "Shared openings compare Expert against Hard"
         }
-        val schedule = deals(allRules = rules == "all")
+        val schedule = if (duel) duels(rules == "all") else deals(rules == "all")
         val checkpoints = (3..6).associateWith(::checkpoint)
         println(
-            "seed\tplayers\tsetup\tdrawThree\tseat\trivals\t${baseline}Win\texpertWin\t${baseline}Rank\texpertRank\t${baseline}Score\texpertScore\t${baseline}Scores\texpertScores"
+            if (duel)
+                "seed\tplayers\tsetup\tdrawThree\texpertSeat\tpreviewSeat\thardVersion\tscores\twins\tranks"
+            else
+                "seed\tplayers\tsetup\tdrawThree\tseat\trivals\t${baseline}Win\texpertWin\t${baseline}Rank\texpertRank\t${baseline}Score\texpertScore\t${baseline}Scores\texpertScores"
         )
         var referenceWins = 0.0
         var expert = 0.0
@@ -232,9 +279,9 @@ object ExpertMatch {
             else Double.NaN
         System.err.printf(
             java.util.Locale.ROOT,
-            "%d pairs versus %s. %s %.2f%%, Expert %.2f%%, change %+.2f percentage points.%n",
+            "%d pairs %s. %s %.2f%%, Expert %.2f%%, change %+.2f percentage points.%n",
             n,
-            rivals,
+            if (duel) "with both Experts" else "versus $rivals",
             if (baseline == "preview") "Preview" else "Hard",
             100 * referenceWins / n,
             100 * expert / n,

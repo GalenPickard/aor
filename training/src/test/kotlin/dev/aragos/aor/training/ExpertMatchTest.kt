@@ -26,6 +26,34 @@ class ExpertMatchTest {
     }
 
     @Test
+    fun duelsCoverEverySeatPairAndSwapBothExperts() {
+        val duels = ExpertMatch.duels(allRules = true)
+        assertThat(duels).hasSize(1832)
+        assertThat(duels.toSet()).hasSize(1832)
+        assertThat(duels.map { it.setup }.toSet()).hasSize(228)
+        assertThat(ExpertMatch.duels(allRules = false)).hasSize(68)
+        for (deal in duels) {
+            val other = requireNotNull(deal.opponent)
+            assertThat(deal.focal).isAtLeast(0)
+            assertThat(other).isGreaterThan(deal.focal)
+            assertThat(other).isLessThan(deal.setup.playerCount)
+        }
+        val sample = duels.first { it.setup.playerCount == 4 && it.focal == 1 && it.opponent == 3 }
+        val policy = CheckpointPolicy(BotModels.default, 4, market = true)
+        val hard = ExpertPolicy.fallbackVersion(4)
+        for (phase in listOf("bid-capital", "expand")) {
+            val first = ExpertMatch.seats(sample, policy, "duel", "expert")
+            val second = ExpertMatch.seats(sample, policy, "duel", "preview")
+            assertThat(first.map { it.versionFor(phase) })
+                .containsExactly(hard, EXPERT_VERSION, hard, EXPERT_PREVIEW_VERSION)
+                .inOrder()
+            assertThat(second.map { it.versionFor(phase) })
+                .containsExactly(hard, EXPERT_PREVIEW_VERSION, hard, EXPERT_VERSION)
+                .inOrder()
+        }
+    }
+
+    @Test
     fun sealedAuctionSamplesAreIndependentAcrossSeatsAndFromTheDeal() {
         for (step in listOf(0, 6)) {
             val draws =

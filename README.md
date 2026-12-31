@@ -44,6 +44,68 @@ If you already cloned this branch, stop the server, run `git pull --ff-only` fro
 
 [How Expert plays](docs/design.md#expert-decisions) · [Compare Expert with Hard or the original preview](docs/contributing.md#expert-matches)
 
+## Automated match results
+
+One new Expert earned **93.55%** of the wins against Hard across 12,000 deals.
+
+Each entry gives the win share of **one seat** against the rivals named in the column.
+For example, in a six-player game, Expert vs Hard means one new Expert and five Hard
+opponents. Tied winners split a win.
+
+| Players | Hard vs Hard | New Expert vs Hard | New Expert vs original Expert |
+|---:|---:|---:|---:|
+| 3 | 34.03% | 98.09% | 50.00% |
+| 4 | 23.56% | 95.23% | 37.60% |
+| 5 | 19.97% | 94.20% | 24.55% |
+| 6 | 17.00% | 88.48% | 26.52% |
+| All | 22.68% | 93.55% | 33.14% |
+
+For the table above, we also replayed each deal with the selected seat using its rivals’ policy.
+
+- Against Hard on 12,000 deals, the upgrade from Hard gained 70.87 percentage points
+  (95% interval 70.02 to 71.72).
+  On the first 4,000 of these deals, the original Expert earned 92.01% and the
+  new Expert earned 93.78%. The gain was 1.76 points (95% interval 0.73 to 2.80).
+- At tables of original Experts on 4,000 different deals, the selected seat went from
+  22.39% to 33.14%. The gain was 10.75 points (95% interval 8.87 to 12.63).
+- Against a table of new Experts, Hard won just twice in 4,000 games. Comparing the
+  two Experts in that same seat on those deals, the original earned 14.06% of wins
+  and the new Expert earned 23.68%.
+- On another 6,000 deals, every seat used the new Expert through capital selection.
+  When all rivals switched to Hard, the seat that kept Expert earned 85.44% of the wins.
+
+With both Experts at the same table, the new Expert earned **60.04%** of the wins and the
+[original Expert](https://github.com/GalenPickard/aor/commit/f78de093ac28705f37a14fcc5d25782f62f73d39)
+earned **39.19%**. Hard seats shared the rest. The Experts swapped seats and replayed
+each of 3,664 deals, for 7,328 games. The gap was 20.85 percentage points
+(approximate 95% interval 18.63 to 23.07). The new Expert entered Chaos in
+3.82% of games, compared with 11.12% for the original.
+
+The deals were held out of training and policy selection. Each comparison covers all 228
+legal setups across both maps. In each setup the tests cover each seat equally often,
+or each pair of seats for the same-table comparison. Larger tables contribute more
+deals to the totals. Gains and intervals use unrounded paired differences by deal.
+Both Hard and the original
+Expert appeared during training. These results do not measure strength against humans.
+
+<details>
+<summary>Reproduce the scores</summary>
+
+Each command reproduces one comparison. For a quick check with eight deals, change the
+second number inside the quotes to 8. The third number is the parallel worker count.
+
+```sh
+./gradlew -q :training:expertMatch --args="150000000 3664 4 duel all" > duel.tsv
+./gradlew -q :training:expertMatch --args="60000000 12000 4 hard all" > hard.tsv
+./gradlew -q :training:expertMatch --args="140000000 4000 4 preview all" > preview.tsv
+./gradlew -q :training:expertMatch --args="60000000 4000 4 hard all preview" > versions.tsv
+./gradlew -q :training:expertMatch --args="70000000 4000 4 expert all" > hard-vs-experts.tsv
+./gradlew -q :training:expertMatch --args="70000000 4000 4 expert all preview" > expert-rivals.tsv
+./gradlew -q :training:expertMatch --args="80000000 6000 4 shared-opening all" > opening.tsv
+```
+
+</details>
+
 ## Run locally
 
 Use JDK 21 and Node 26 LTS. From the repository root:

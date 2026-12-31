@@ -68,10 +68,12 @@ allocation pressure, while a container memory limit requires a separate Linux cg
 Use the [paired runner](../training/src/main/kotlin/dev/aragos/aor/training/ExpertMatch.kt)
 to measure Expert against the December 23 and 26 Hard policies used in the browser.
 It uses the production seat projection, hash-checked checkpoints, command adjustments,
-agreements and engine. Each seed runs two games, changing the focal seat to Expert.
+agreements and engine. Each seed runs two games. By default one seat switches to Expert.
 Both games use the same initial shuffle. Sealed auctions use a separate seed mixed from
 the deal, decision number and seat to avoid correlating different players’ bids with each
-other or with the shuffle. Later dice and draws can diverge as moves change.
+other or with the shuffle. This fixes correlated opening bids in the first offline
+Expert matches. The browser already gave each automated seat its own seed.
+Later dice and draws can diverge as moves change.
 
 ```sh
 ./gradlew -q :training:expertMatch --args="60000000 1000 4 hard all" > matches.tsv
@@ -95,11 +97,27 @@ Every 1,000 pairs with `all` cover every seat of all 228 legal setups. With `bas
 cover every seat on both maps with the other options at their defaults. Use fresh seeds when
 checking a policy selected on earlier deals.
 
-The runner writes public results per deal to standard output and an aggregate comparison to
+These modes write public results per deal to standard output and an aggregate comparison to
 standard error. The final two columns list every player’s final score in seat order,
 separated by `/`. Tied winners split one win. A player in Chaos receives zero win share and rank.
-The approximate interval uses the variation in the paired win-share differences. These matches
-measure play against the specified bots.
+The approximate interval uses the variation in the paired win-share differences.
+
+Use `duel` to seat both Experts at the same table. Every other seat plays Hard. The two
+Experts swap seats on the second game of each deal. One cycle visits every unordered pair
+of seats in every setup, which takes 1,832 deals with `all` or 68 with `basic`.
+
+```sh
+./gradlew -q :training:expertMatch --args="150000000 3664 4 duel all" > duel.tsv
+```
+
+This mode writes one row per game. The last three columns give scores, win shares and
+normalized ranks as comma-separated lists in seat order. The summary counts each deal
+once, averaging each Expert’s two win shares before computing the paired difference
+and its interval. These estimates apply to the specified opponents.
+
+For the 3,664-deal command above, the complete TSV with LF line endings matched
+a separate runner byte for byte. Its SHA-256 is
+`ed68e265251269e62835ad70278438f25b7f80c74a6cb2baa328bee2c1447b1c`.
 
 ## Opponent training
 
